@@ -390,3 +390,13 @@ def test_cache_dir_next_to_db(tmp_path):
     with patch("src.web.api_cache._DB_PATH", db):
         d = api_cache.cache_dir()
     assert d == tmp_path / "cache"
+
+
+def test_safe_error_masks_absolute_paths():
+    """错误响应不暴露本机绝对路径。"""
+    from src.web.api import _safe_error
+
+    msg = _safe_error(sqlite3.OperationalError("unable to open database file: /Users/x/data/a.db"))
+    assert "/Users" not in msg
+    assert "<path>" in msg
+    assert _safe_error(ValueError("参数不合法")) == "参数不合法"

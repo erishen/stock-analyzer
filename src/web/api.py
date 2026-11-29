@@ -6,6 +6,7 @@ FastAPI 应用
 import asyncio
 import logging
 import os
+import re
 import sqlite3
 import sys
 import threading
@@ -55,6 +56,17 @@ from .schemas import (
 )
 
 logger = logging.getLogger(__name__)
+
+# 响应里的错误文本可能带本机绝对路径 (CI/容器里还可能是 /data 之类的挂载点),
+# 统一打码后再返回, 免得把目录结构暴露给前端。
+_ABS_PATH_RE = re.compile(r"(?<![\w/])(?:[A-Za-z]:)?/(?:[\w.\-]+/)+[\w.\-]+")
+
+
+def _safe_error(exc: Exception) -> str:
+    """异常 -> 可返回给前端的文本: 去掉绝对路径, 保留可读原因。"""
+    msg = _ABS_PATH_RE.sub("<path>", str(exc)).strip()
+    return msg or type(exc).__name__
+
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
@@ -294,10 +306,10 @@ async def get_stats():
             _stats_cache["ts"] = _time.time()
             return JSONResponse(content=payload)
         except KeyError as e:
-            return JSONResponse(content=StatsResponse(success=False, error=str(e)).to_dict())
+            return JSONResponse(content=StatsResponse(success=False, error=_safe_error(e)).to_dict())
 
         except Exception as e:
-            return JSONResponse(content=StatsResponse(success=False, error=str(e)).to_dict())
+            return JSONResponse(content=StatsResponse(success=False, error=_safe_error(e)).to_dict())
 
 
 @app.get("/api/paper")
@@ -540,7 +552,7 @@ async def scan_signals(request: ScanRequest, http_request: Request):
         # 固定参数: 全量结果只受数据日期影响, 与过滤参数无关
         data = run_cached("scan", {"all": 1}, _fetch_full, force_refresh=request.refresh)
     except Exception as e:
-        return JSONResponse(content=ScanResponse(success=False, error=str(e)).to_dict())
+        return JSONResponse(content=ScanResponse(success=False, error=_safe_error(e)).to_dict())
 
     # 内存中对全量结果做筛选 + 排序 + 取前 N, 秒回
     # 漏斗: 全市场 → 有数据可分析 → 每级过滤后剩余信号数 → 实际返回。
@@ -670,9 +682,9 @@ async def screener_scan(request: ScreenerRequest):
             sort_dir=request.sort_dir,
         )
     except ValueError as e:
-        return JSONResponse(content=ScreenerResponse(success=False, error=str(e)).to_dict())
+        return JSONResponse(content=ScreenerResponse(success=False, error=_safe_error(e)).to_dict())
     except Exception as e:  # pragma: no cover
-        return JSONResponse(content=ScreenerResponse(success=False, error=str(e)).to_dict())
+        return JSONResponse(content=ScreenerResponse(success=False, error=_safe_error(e)).to_dict())
 
     return JSONResponse(
         content=ScreenerResponse(
@@ -813,7 +825,7 @@ def run_backtest(request: BacktestRequest, http_request: Request):
         data = run_cached("backtest", params, _compute, force_refresh=request.refresh)
         return JSONResponse(content=data)
     except Exception as e:
-        return JSONResponse(content=BacktestResponse(success=False, error=str(e)).to_dict())
+        return JSONResponse(content=BacktestResponse(success=False, error=_safe_error(e)).to_dict())
 
 
 # ---- 后台寻优任务 (异步执行 + 进度回传) ----
@@ -1016,7 +1028,7 @@ def run_portfolio(request: PortfolioRequest, http_request: Request):
         data = run_cached("portfolio", params, _compute, force_refresh=request.refresh)
         return JSONResponse(content=data)
     except Exception as e:
-        return JSONResponse(content=PortfolioResponse(success=False, error=str(e)).to_dict())
+        return JSONResponse(content=PortfolioResponse(success=False, error=_safe_error(e)).to_dict())
 
 
 @app.get("/api/sector")
@@ -1067,7 +1079,7 @@ async def get_sector(http_request: Request, refresh: bool = False):
         data = run_cached("sector", {}, _compute, force_refresh=refresh)
         return JSONResponse(content=data)
     except Exception as e:
-        return JSONResponse(content=SectorResponse(success=False, error=str(e)).to_dict())
+        return JSONResponse(content=SectorResponse(success=False, error=_safe_error(e)).to_dict())
 
 
 @app.get("/api/market-timing")
@@ -1102,7 +1114,7 @@ async def get_market_timing(http_request: Request, refresh: bool = False):
         data = run_cached("market_timing", {}, _compute, force_refresh=refresh)
         return JSONResponse(content=data)
     except Exception as e:
-        return JSONResponse(content=MarketTimingResponse(success=False, error=str(e)).to_dict())
+        return JSONResponse(content=MarketTimingResponse(success=False, error=_safe_error(e)).to_dict())
 
 
 @app.get("/api/market/history")
@@ -1235,7 +1247,7 @@ async def market_history(days: int = 90):
         data = run_cached("market_history", {"days": days}, _compute, force_refresh=False)
         return JSONResponse(content=data)
     except Exception as e:
-        return JSONResponse(content=MarketHistoryResponse(success=False, error=str(e)).to_dict())
+        return JSONResponse(content=MarketHistoryResponse(success=False, error=_safe_error(e)).to_dict())
 
 
 def get_market_by_code(code: str) -> str:
@@ -1544,7 +1556,7 @@ async def get_stocks(
             ).to_dict()
         )
     except Exception as e:
-        return JSONResponse(content=StocksResponse(success=False, error=str(e)).to_dict())
+        return JSONResponse(content=StocksResponse(success=False, error=_safe_error(e)).to_dict())
 
 
 # 区间收益窗口 (交易日); None 表示上市以来(整个可用历史)
@@ -1678,7 +1690,7 @@ async def get_stock_detail(code: str, limit: int = 120, days: int = 250):
             ).to_dict()
         )
     except Exception as e:
-        return JSONResponse(content=StockDetailResponse(success=False, code=code, error=str(e)).to_dict())
+        return JSONResponse(content=StockDetailResponse(success=False, code=code, error=_safe_error(e)).to_dict())
 
 
 # ===================== ML 模型接口 (需 uv sync --extra ml) =====================
@@ -1686,7 +1698,7 @@ async def get_stock_detail(code: str, limit: int = 120, days: int = 250):
 
 def _ml_error(exc: Exception) -> JSONResponse:
     logger.warning("ML 接口失败: %s", exc)
-    return JSONResponse(content={"success": False, "error": str(exc)}, status_code=500)
+    return JSONResponse(content={"success": False, "error": _safe_error(exc)}, status_code=500)
 
 
 @app.get("/api/ml/status")
