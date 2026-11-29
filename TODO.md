@@ -10,6 +10,7 @@
 - [x] 非法价格清洗 (2026-10-27): 清除 62,921 行 close<=0 脏数据 (60 只票 1991-2020 负价/零价, 源头采集哨兵值); 三层护栏: fetcher.save_klines 源头丢弃 + ETL close>0 幂等过滤 + 回测加载兜底; 备份 data/*.bak_badprice_20261027 (回测稳定后可删)
 - [x] 数据质量闸门 + 日级体检 (2026-11-29: 入库校验 + `data-health` CLI/接口 + 每日任务告警; 见 [docs/DATA_QUALITY.md](docs/DATA_QUALITY.md))
 - [x] ML 面板加载缓存 (2026-11-29: 同库同特征复用 `output/cache/ml_panel_*.pkl.gz`, 实测 39.7s → 1.1s)
+- [x] 依赖锁收敛 (2026-11-29: `uv.lock` 按本仓库 pyproject 单独重生成, requires-python 与 pyproject 一致, CI/Docker 改 `--frozen`)
 - [ ] 2026-11-27 脏数据根因定位与区间重刷 (量能单位疑似"手/股"错位, amount 缺失 97%)
 - [ ] `stock_klines.change_percent` 恒 0 的取舍 (补算 or 标注废弃)
 

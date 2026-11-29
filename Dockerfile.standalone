@@ -44,17 +44,16 @@ RUN apt-get update \
 
 WORKDIR /app
 
-# 注意: 仓库根这份 uv.lock 是 monorepo workspace 的产物(依赖 investkit-utils、缺 web/ml
-# extras), 单仓库直接 --frozen 会报 "Extra `ml` is not defined"; 这里按本仓库 pyproject
-# 现场解析并生成容器内 lock，保证独立构建可用（代价是首次构建略慢）。
-COPY pyproject.toml ./
+# uv.lock 已按本仓库 pyproject 单独生成(investkit_utils 已随仓库 vendor 进来, 无跨包 path 依赖),
+# 因此可以 --frozen 安装: 构建可复现, 且省掉每次 build 的依赖解析。
+COPY pyproject.toml uv.lock ./
 COPY src/ ./src/
 COPY investkit_utils/ ./investkit_utils/
 COPY scripts/ ./scripts/
 
 # PyPI 默认源在部分网络下会卡住; 与前端一样默认走国内镜像, 可用 --build-arg 覆盖
 ARG UV_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
-RUN uv sync --extra web --extra ml --no-dev --no-cache --index-url ${UV_INDEX_URL}
+RUN uv sync --frozen --extra web --extra ml --no-dev --no-cache --index-url ${UV_INDEX_URL}
 
 COPY --from=frontend /build/src/web/static ./src/web/static
 
