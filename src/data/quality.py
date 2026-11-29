@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import itertools
 import logging
 import math
 import sqlite3
@@ -98,6 +99,7 @@ class DailyHealth:
     amount_zero_ratio: float
     prev_amount_zero_ratio: float
     median_abs_change_pct: float | None
+    baseline_dispersion: float | None
     volume_ratio: float | None
     ohlc_bad: int
     flags: list[str] = field(default_factory=list)
@@ -115,6 +117,7 @@ class DailyHealth:
             "median_abs_change_pct": None
             if self.median_abs_change_pct is None
             else round(self.median_abs_change_pct, 2),
+            "baseline_dispersion": None if self.baseline_dispersion is None else round(self.baseline_dispersion, 2),
             "volume_ratio": None if self.volume_ratio is None else round(self.volume_ratio, 2),
             "ohlc_bad": self.ohlc_bad,
             "flags": list(self.flags),
@@ -142,6 +145,30 @@ def _load_cross_section(conn: sqlite3.Connection, date: str) -> list[sqlite3.Row
     ).fetchall()
 
 
+def _baseline_dispersion(conn: sqlite3.Connection, dates: list[str]) -> float | None:
+    """近 N 日逐日中位绝对涨跌的中位数。
+
+    dates 为倒序交易日 (dates[0] 最新)。逐对计算 (前一日 → 当日) 的中位绝对涨跌,
+    再取这些日值的中位数作为基线; 样本太少 (<5 天) 返回 None, 退回绝对阈值。
+    """
+    values: list[float] = []
+    for cur, prev in itertools.pairwise(dates):
+        rows = conn.execute(
+            """
+            SELECT (k.close / p.close - 1) * 100 AS ch
+            FROM stock_klines k JOIN stock_klines p
+              ON p.code = k.code AND p.date = ?
+            WHERE k.date = ? AND p.close > 0 AND k.close > 0
+            """,
+            (prev, cur),
+        ).fetchall()
+        if rows:
+            values.append(statistics.median(abs(r["ch"]) for r in rows))
+    if len(values) < 5:
+        return None
+    return statistics.median(values)
+
+
 def daily_health(db_path: Path | str, date: str | None = None) -> DailyHealth:
     """体检某交易日 (默认最新); 库为空时抛 ValueError。"""
     db = Path(db_path)
@@ -158,6 +185,16 @@ def daily_health(db_path: Path | str, date: str | None = None) -> DailyHealth:
         prev = conn.execute("SELECT MAX(date) AS d FROM stock_klines WHERE date < ?", (date,)).fetchone()["d"]
         cur_rows = _load_cross_section(conn, date)
         prev_rows = _load_cross_section(conn, prev) if prev else []
+        # 近 20 个交易日的"逐日中位绝对涨跌", 用作离散度的相对基线。
+        # 绝对阈值(2.5%/5%)假定市场日波动 0.5%~1%, 对噪声偏大的库会天天误报,
+        # 因此真实判定条件是"显著高于自身基线", 绝对阈值只作为下限。
+        dates_before = [
+            r["date"]
+            for r in conn.execute(
+                "SELECT DISTINCT date FROM stock_klines WHERE date < ? ORDER BY date DESC LIMIT 21", (date,)
+            ).fetchall()
+        ]
+        baseline = _baseline_dispersion(conn, dates_before)
     finally:
         conn.close()
 
@@ -191,9 +228,13 @@ def daily_health(db_path: Path | str, date: str | None = None) -> DailyHealth:
 
     ohlc_bad = sum(1 for r in cur.values() if check_bar(dict(r)) is not None)
 
+    disp_warn = max(DISPERSION_WARN_PCT, 2 * baseline) if baseline else DISPERSION_WARN_PCT
+    disp_fail = max(DISPERSION_FAIL_PCT, 3 * baseline) if baseline else DISPERSION_FAIL_PCT
+
     flags: list[str] = []
-    if median_abs is not None and median_abs >= DISPERSION_WARN_PCT:
-        flags.append(f"全市场中位绝对涨跌 {median_abs:.2f}% 异常 (常态 0.5%~1%)")
+    if median_abs is not None and median_abs >= disp_warn:
+        baseline_note = f", 近 20 日基线 {baseline:.2f}%" if baseline else ", 常态 0.5%~1%"
+        flags.append(f"全市场中位绝对涨跌 {median_abs:.2f}% 异常{baseline_note}")
     if zero_ratio >= AMOUNT_ZERO_WARN and zero_ratio - prev_zero_ratio >= AMOUNT_ZERO_JUMP:
         flags.append(f"成交额缺失率 {zero_ratio * 100:.0f}% (前一日 {prev_zero_ratio * 100:.0f}%)")
     if volume_ratio is not None and (volume_ratio >= VOLUME_RATIO_WARN or volume_ratio <= 1 / VOLUME_RATIO_WARN):
@@ -204,7 +245,7 @@ def daily_health(db_path: Path | str, date: str | None = None) -> DailyHealth:
         flags.append(f"{ohlc_bad} 行 OHLC 自相矛盾 (high/low 未包住 open/close)")
 
     if (
-        (median_abs is not None and median_abs >= DISPERSION_FAIL_PCT)
+        (median_abs is not None and median_abs >= disp_fail)
         or (volume_ratio is not None and volume_ratio >= VOLUME_RATIO_FAIL)
         or (prev_n and coverage < 0.85)
     ):
@@ -223,6 +264,7 @@ def daily_health(db_path: Path | str, date: str | None = None) -> DailyHealth:
         amount_zero_ratio=zero_ratio,
         prev_amount_zero_ratio=prev_zero_ratio,
         median_abs_change_pct=median_abs,
+        baseline_dispersion=baseline,
         volume_ratio=volume_ratio,
         ohlc_bad=ohlc_bad,
         flags=flags,
