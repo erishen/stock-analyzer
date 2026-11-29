@@ -32,7 +32,7 @@ investkit_utils = ["**/*.yaml", "**/*.yml", "**/*.json"]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=4.0",
-    "ruff>=0.4.0",
+    "ruff==0.15.17",
     "httpx>=0.27.0",
 ]
 web = [

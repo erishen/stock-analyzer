@@ -55,7 +55,7 @@ COPY apps/stock-analyzer/scripts/ ./apps/stock-analyzer/scripts/
 COPY apps/stock-analyzer/data_tools/ ./apps/stock-analyzer/data_tools/
 
 WORKDIR /app/apps/stock-analyzer
-RUN uv sync --extra web --extra ml --no-dev --no-cache
+RUN uv sync --frozen --extra web --extra ml --no-dev --no-cache
 
 # 前端静态产物（git 已提交的旧 build 会被此层覆盖为最新）
 COPY --from=frontend /build/src/web/static ./src/web/static

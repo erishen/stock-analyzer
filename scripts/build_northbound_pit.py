@@ -149,7 +149,9 @@ def load_calendar(path: str) -> list[str]:
         with open(path) as f:
             return sorted({line.strip()[:10] for line in f if line.strip()})
     con = sqlite3.connect(path)
-    dates = [r[0] for r in con.execute("SELECT DISTINCT date FROM market_daily WHERE date>=? ORDER BY date", ("2016-01-01",))]
+    dates = [
+        r[0] for r in con.execute("SELECT DISTINCT date FROM market_daily WHERE date>=? ORDER BY date", ("2016-01-01",))
+    ]
     con.close()
     return dates
 
@@ -215,9 +217,17 @@ def build_holdings(con: sqlite3.Connection, calendar_path: str, start: int, end:
                 continue
             seen.add(k)
             batch.append(
-                (code, qe, eff, mt, num(r.get("CLOSE_PRICE")), num(r.get("HOLD_SHARES")),
-                 num(r.get("HOLD_MARKET_CAP")), num(r.get("HOLD_SHARES_RATIO")),
-                 num(r.get("FREE_SHARES_RATIO")))
+                (
+                    code,
+                    qe,
+                    eff,
+                    mt,
+                    num(r.get("CLOSE_PRICE")),
+                    num(r.get("HOLD_SHARES")),
+                    num(r.get("HOLD_MARKET_CAP")),
+                    num(r.get("HOLD_SHARES_RATIO")),
+                    num(r.get("FREE_SHARES_RATIO")),
+                )
             )
         con.executemany(INSERT_H, batch)
         con.execute("INSERT OR REPLACE INTO north_fetch_done(job_key,rows) VALUES (?,?)", (key, len(batch)))
@@ -240,10 +250,12 @@ def build_top10(con: sqlite3.Connection, calendar_path: str, start: int, end: in
             continue
         rows = []
         for mt in ("001", "003"):
-            rows.extend(all_pages(
-                "RPT_MUTUAL_TOP10DEAL",
-                f"(TRADE_DATE>='{year}-01-01')(TRADE_DATE<='{year}-12-31')(MUTUAL_TYPE='{mt}')",
-            ))
+            rows.extend(
+                all_pages(
+                    "RPT_MUTUAL_TOP10DEAL",
+                    f"(TRADE_DATE>='{year}-01-01')(TRADE_DATE<='{year}-12-31')(MUTUAL_TYPE='{mt}')",
+                )
+            )
         batch = []
         for r in rows:
             td = norm_date(r.get("TRADE_DATE"))
@@ -252,10 +264,20 @@ def build_top10(con: sqlite3.Connection, calendar_path: str, start: int, end: in
                 continue
             eff = effective_after(dates, td, 1)
             batch.append(
-                (td, eff, mt, int(r.get("RANK") or 0), str(r.get("SECURITY_CODE") or ""),
-                 str(r.get("SECURITY_NAME") or ""), num(r.get("CLOSE_PRICE")),
-                 num(r.get("CHANGE_RATE")), num(r.get("DEAL_AMT")),
-                 num(r.get("NET_BUY_AMT")), num(r.get("DEAL_AMOUNT")), num(r.get("MUTUAL_RATIO")))
+                (
+                    td,
+                    eff,
+                    mt,
+                    int(r.get("RANK") or 0),
+                    str(r.get("SECURITY_CODE") or ""),
+                    str(r.get("SECURITY_NAME") or ""),
+                    num(r.get("CLOSE_PRICE")),
+                    num(r.get("CHANGE_RATE")),
+                    num(r.get("DEAL_AMT")),
+                    num(r.get("NET_BUY_AMT")),
+                    num(r.get("DEAL_AMOUNT")),
+                    num(r.get("MUTUAL_RATIO")),
+                )
             )
         con.executemany(INSERT_T, batch)
         con.execute("INSERT OR REPLACE INTO north_fetch_done(job_key,rows) VALUES (?,?)", (key, len(batch)))
