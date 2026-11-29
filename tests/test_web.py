@@ -326,6 +326,7 @@ class TestStockDetailEndpoint:
                     1_000_000,
                     10_500_000,
                     0.5,
+                    0.42,
                     20.0,
                     20.0,
                     20.0,
@@ -345,10 +346,10 @@ class TestStockDetailEndpoint:
         conn.executemany(
             """
             INSERT INTO stock_analysis
-                (code, date, open, close, high, low, volume, amount, change_percent,
+                (code, date, open, close, high, low, volume, amount, change_percent, turnover_rate,
                  ma5, ma10, ma20, ma60, macd, macd_hist, rsi,
                  kdj_k, kdj_d, kdj_j, boll_upper, boll_mid, boll_lower, atr)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
             rows,
         )
@@ -378,6 +379,8 @@ class TestStockDetailEndpoint:
         assert body["code"] == "sh600887"
         # 关键字段齐全且为数值 (曾因 last[22] 越界使详情弹窗崩溃)
         assert body["latest"]["close"] is not None
+        # turnover_rate 曾长期硬编码 0 (库里明明有值), 回归: 必须回传库内值
+        assert body["latest"]["turnover_rate"] == 0.42
         assert isinstance(body["indicators"]["atr"], (int, float))
         assert isinstance(body["indicators"]["ma5"], (int, float))
         assert len(body["kline"]) > 0
