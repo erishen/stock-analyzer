@@ -371,3 +371,37 @@ class TestAdjustPassThrough:
             f.save_klines([rec])
         warns = [r for r in caplog.records if "复权价正在写入库" in r.getMessage()]
         assert len(warns) == 1
+
+
+def test_save_klines_computes_change_fields(temp_db):
+    """写入时按前收盘补算 change_percent / change_amount。
+
+    历史问题: 腾讯/北交所源不提供涨跌幅, 落库长期为 0, 与 analysis 侧
+    按 close 现算的口径形成两套。这里锁死"写入即按 close 推导"。
+    """
+    fetcher = StockDataFetcher(temp_db)
+    fetcher.create_tables()
+    base = {
+        "code": "000001",
+        "open": 10.0,
+        "high": 11.2,
+        "low": 9.9,
+        "volume": 1000000,
+        "amount": 10500000,
+        "amplitude": 9.0,
+        "change_percent": 0,
+        "change_amount": 0,
+        "turnover_rate": 1.5,
+    }
+    rows = []
+    for d, close in (("2024-01-01", 10.5), ("2024-01-02", 10.3), ("2024-01-03", 11.0)):
+        rows.append({**base, "date": d, "open": close, "close": close, "high": close + 0.6, "low": close - 0.6})
+    fetcher.save_klines(rows)
+
+    conn = sqlite3.connect(str(temp_db))
+    got = conn.execute("SELECT date, change_percent, change_amount FROM stock_klines ORDER BY date").fetchall()
+    conn.close()
+    assert got[0][1] == 0  # 序列首根无前收盘, 保持 0
+    assert abs(got[1][1] - (-1.9048)) < 0.01
+    assert abs(got[2][1] - 6.7961) < 0.01
+    assert abs(got[1][2] - (-0.2)) < 0.01

@@ -10,14 +10,12 @@ import logging
 import os
 import re
 import sqlite3
-import sys
 import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 import requests
 
 _VALID_ADJUST = ("", "qfq", "hfq")
@@ -449,7 +447,41 @@ class StockDataFetcher:
                 ),
             )
 
+        self._backfill_change_fields(valid)
         self._conn.commit()
+
+    def _backfill_change_fields(self, records: list[dict]) -> None:
+        """用库内前收盘补算 change_percent / change_amount。
+
+        各数据源给的涨跌幅口径不一(部分源直接给 0), 与 ETL/接口侧按 close 现算的
+        口径形成两套。这里在写入时统一按"本次写入序列 + 库内上一根 bar"重算,
+        保证 stock_klines.change_percent 与 close 一致; 源端有值的行也覆盖,
+        避免同一列在不同日期来自不同口径。
+        """
+        if not self._conn or not records:
+            return
+        by_code: dict[str, list[dict]] = {}
+        for r in records:
+            by_code.setdefault(str(r["code"]), []).append(r)
+        updates = []
+        for code, rows in by_code.items():
+            rows.sort(key=lambda r: r["date"])
+            prior = self._conn.execute(
+                "SELECT close FROM stock_klines WHERE code = ? AND date < ? ORDER BY date DESC LIMIT 1",
+                (code, rows[0]["date"]),
+            ).fetchone()
+            prev_close = float(prior[0]) if prior and prior[0] else None
+            for r in rows:
+                close = float(r["close"])
+                if prev_close:
+                    pct = (close / prev_close - 1.0) * 100.0
+                    updates.append((round(pct, 4), round(close - prev_close, 2), code, r["date"]))
+                prev_close = close
+        if updates:
+            self._conn.executemany(
+                "UPDATE stock_klines SET change_percent = ?, change_amount = ? WHERE code = ? AND date = ?",
+                updates,
+            )
 
     def fetch_all_stocks(
         self,
