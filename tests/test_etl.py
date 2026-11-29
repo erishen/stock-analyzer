@@ -291,3 +291,38 @@ class TestETLPipeline:
 
         assert stats["stock_count"] == 1
         assert stats["total_records"] > 0
+
+
+class TestShortHistoryListing:
+    """新股口径: 历史不足 min_data_days 仍入库, 指标为 NULL。"""
+
+    def test_short_series_loaded_with_null_indicators(self, tmp_path):
+        import sqlite3
+
+        src = tmp_path / "klines.db"
+        dst = tmp_path / "analysis.db"
+        conn = sqlite3.connect(str(src))
+        conn.execute(
+            "CREATE TABLE stock_klines (code TEXT, date TEXT, open REAL, close REAL, high REAL,"
+            " low REAL, volume REAL, amount REAL, amplitude REAL, change_percent REAL,"
+            " change_amount REAL, turnover_rate REAL)"
+        )
+        rows = [
+            ("000777", f"2026-11-{d:02d}", 10.0, 10.0 + i * 0.1, 10.3 + i * 0.1, 9.9, 1e6, 1e7, 1.0, 0, 0, 1.0)
+            for i, d in enumerate((23, 24, 25, 26, 27))
+        ]
+        conn.executemany("INSERT INTO stock_klines VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+        conn.commit()
+        conn.close()
+
+        pipeline = ETLPipeline(ETLConfig(source_db=src, target_db=dst))
+        result = pipeline.run()
+
+        assert result.stocks_processed == 1
+        assert result.records_loaded == 5
+        out = sqlite3.connect(str(dst))
+        got = out.execute("SELECT COUNT(*), MAX(ma20), MAX(close) FROM stock_analysis WHERE code='sz000777'").fetchone()
+        out.close()
+        assert got[0] == 5, "5 根 bar 应全部入库"
+        assert got[1] is None, "历史不足 20 日, ma20 应为 NULL 而不是被丢弃"
+        assert got[2] is not None
