@@ -12,7 +12,9 @@
 - [x] ML 面板加载缓存 (2026-11-29: 同库同特征复用 `output/cache/ml_panel_*.pkl.gz`, 实测 39.7s → 1.1s)
 - [x] 依赖锁收敛 (2026-11-29: `uv.lock` 按本仓库 pyproject 单独重生成, requires-python 与 pyproject 一致, CI/Docker 改 `--frozen`)
 - [x] 覆盖率下限闸门 (2026-11-29: CI `--cov-fail-under=55`, 当前 59%)
-- [ ] 2026-11-27 脏数据根因定位与区间重刷 (量能单位疑似"手/股"错位, amount 缺失 97%)
+- [x] 量能单位错位根因 (2026-11-29: 东财源"手"未换算, 与腾讯"股"混口径; 抓取侧已修, 历史修复脚本 `scripts/repair_kline_units.py` 干跑出 4,537,321 行待修)
+- [ ] 执行历史量能修复 (需 `--apply` 并重跑 ETL 使 turnover_rate 一致)
+- [x] 2026-11-27 脏数据定因 (腾讯源当天全量 + 东财历史混口径叠加; amount 缺失属腾讯源固有)
 - [ ] `stock_klines.change_percent` 恒 0 的取舍 (补算 or 标注废弃)
 
 ### 信号扫描
