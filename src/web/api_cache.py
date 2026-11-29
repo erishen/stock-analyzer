@@ -11,13 +11,17 @@
 import hashlib
 import json
 import logging
+import os
 import sqlite3
+import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger(__name__)
+
+PROJECT_ROOT = Path(__file__).parent.parent.parent
 
 # 分析库最新日期 -> 缓存 key 的一部分 (数据更新后自动失效)
 _DB_PATH = None
@@ -84,7 +88,27 @@ def _data_version() -> str:
 
 
 def cache_dir() -> Path:
-    d = Path(_DB_PATH).parent.parent / "data" / "cache"
+    """缓存目录。
+
+    优先 INVESTKIT_CACHE_DIR, 其次数据库同级的 cache/ (生产环境即 data/cache),
+    都不可写时退到系统临时目录, 避免只读挂载或根目录不可写时直接抛异常
+    (CI / 容器内曾因 /data 无法创建导致 ML 接口 500)。
+    """
+    override = os.getenv("INVESTKIT_CACHE_DIR")
+    if override:
+        candidates = [Path(override)]
+    else:
+        candidates = []
+        if _DB_PATH is not None:
+            candidates.append(Path(_DB_PATH).parent / "cache")
+        candidates.append(PROJECT_ROOT / "data" / "cache")
+    for d in candidates:
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            return d
+        except OSError:
+            logger.debug("缓存目录不可写, 尝试下一个: %s", d)
+    d = Path(tempfile.gettempdir()) / "stock-analyzer-cache"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
