@@ -64,6 +64,7 @@ data/cache/
 data/asset_snapshot.db
 # 财报 PIT 库由 scripts/build_financial_pit.py 从源端重建（~156 MB 派生产物）
 data/stock_financial_pit.db
+data/stock_event_pit.db
 
 # Anything else under data/ that local tooling derives: DB backups (gb-scale),
 # ad-hoc .bak snapshots, etc. Ignore the whole dir except the few tracked seeds.
