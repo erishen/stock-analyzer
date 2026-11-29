@@ -15,6 +15,9 @@ DINGTALK_WEBHOOK=https://oapi.dingtalk.com/robot/send?access_token=xxxxxxxx
 DINGTALK_SECRET=SECxxxxxxxx
 ```
 
+本机已有 `data_tools/notify.py` 的配置时无需改键名：`src/notify` 会先读
+`DINGTALK_WEBHOOK`，没有就回退到 `STOCK_WEBHOOK_URL`（密钥同理回退 `STOCK_WEBHOOK_SECRET`）。
+
 安全设置建议：**加签**，或**自定义关键词**里填 `A股`（本项目的消息标题固定以 `A股速览` 开头，关键词能一直命中）。
 选 IP 白名单对家用宽带不友好，不推荐。
 

@@ -32,6 +32,9 @@ logger = logging.getLogger(__name__)
 
 WEBHOOK_ENV = "DINGTALK_WEBHOOK"
 SECRET_ENV = "DINGTALK_SECRET"
+# 兼容本机已有配置 (data_tools/notify.py 用的键名): 新键优先, 老键兜底
+LEGACY_WEBHOOK_ENV = "STOCK_WEBHOOK_URL"
+LEGACY_SECRET_ENV = "STOCK_WEBHOOK_SECRET"
 
 # 钉钉 markdown 单条上限约 5000 字符, 留点余量
 MAX_CHARS = 4000
@@ -55,12 +58,17 @@ class SendResult:
         return self.ok
 
 
+def _env(primary: str, legacy: str) -> str:
+    return (os.getenv(primary) or os.getenv(legacy) or "").strip()
+
+
 def webhook() -> str:
-    return os.getenv(WEBHOOK_ENV, "").strip()
+    """webhook 地址: DINGTALK_WEBHOOK 优先, 回退到本机已有的 STOCK_WEBHOOK_URL。"""
+    return _env(WEBHOOK_ENV, LEGACY_WEBHOOK_ENV)
 
 
 def secret() -> str:
-    return os.getenv(SECRET_ENV, "").strip()
+    return _env(SECRET_ENV, LEGACY_SECRET_ENV)
 
 
 def configured() -> bool:
@@ -139,7 +147,7 @@ def send_markdown(
 
     hook = (url or webhook()).strip()
     if not hook:
-        return SendResult(False, f"未配置 {WEBHOOK_ENV}")
+        return SendResult(False, f"未配置 {WEBHOOK_ENV} (或 {LEGACY_WEBHOOK_ENV})")
 
     key = secret_key if secret_key is not None else secret()
     now = time.monotonic()
