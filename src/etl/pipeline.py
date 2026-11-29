@@ -11,7 +11,6 @@ ETL 数据管道 - 提取、转换、加载股票数据
 import contextlib
 import logging
 import sqlite3
-import sys
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -20,7 +19,6 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 from config import get_stock_analysis_db_path, get_stock_klines_db_path
 
 logger = logging.getLogger(__name__)
@@ -59,7 +57,11 @@ class ETLConfig:
     source_db: Path
     target_db: Path
     batch_size: int = 10000
+    # 历史长度不足此值的票(新股)不再跳过: 指标窗口算不出来的列留 NULL,
+    # 否则上市不足 30 个交易日的票在 stock_analysis 里整只不可见。
     min_data_days: int = 30
+    # 低于此值视为残缺序列(拉取中断/数据源异常), 仍然跳过。
+    min_bars_partial: int = 3
     calculate_indicators: bool = True
     indicator_windows: list[int] = field(default_factory=lambda: [5, 10, 20, 60])
     # 增量模式: >0 时每只只重算/写回最近 N 行, 历史行保留原值不动
@@ -579,8 +581,11 @@ class ETLPipeline:
                     raw_df = self.extractor.extract_stock_data(code, tail_rows=tail_rows)
                     result.records_extracted += len(raw_df)
 
-                    if len(raw_df) < self.config.min_data_days:
+                    if len(raw_df) < self.config.min_bars_partial:
+                        # 只有 1~2 根 bar, 大多是拉取中断留下的残缺序列, 不入库
                         continue
+                    # 历史不足以覆盖指标窗口(新股): 照常转换并入库, 相关指标为 NULL。
+                    # 扫描/体检对 NULL 的比较恒为 False, 不会产生假信号。
 
                     transformed_df = self.transformer.transform(raw_df)
                     result.records_transformed += len(transformed_df)
