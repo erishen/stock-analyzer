@@ -1275,7 +1275,7 @@ async def get_stocks(
 
             rows = conn.execute(
                 """
-                SELECT code, open, high, low, close, change_percent, volume, amount
+                SELECT code, open, high, low, close, change_percent, volume, amount, turnover_rate
                 FROM stock_analysis
                 WHERE date = ?
                 """,
@@ -1305,7 +1305,7 @@ async def get_stocks(
                     change_percent=r[5] or 0,
                     volume=r[6] or 0,
                     amount=r[7] or 0,
-                    turnover_rate=0,
+                    turnover_rate=round(r[8] or 0, 4),
                 )
             )
 
@@ -1367,7 +1367,7 @@ async def get_stock_detail(code: str, limit: int = 120, days: int = 250):
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
                 """
-                SELECT date, open, high, low, close, volume, amount,
+                SELECT date, open, high, low, close, volume, amount, turnover_rate,
                        change_percent, ma5, ma10, ma20, ma60,
                        macd, macd_hist, rsi, kdj_k, kdj_d, kdj_j,
                        boll_upper, boll_mid, boll_lower, atr
@@ -1412,7 +1412,7 @@ async def get_stock_detail(code: str, limit: int = 120, days: int = 250):
             "close": round(last["close"] or 0, 2),
             "volume": last["volume"] or 0,
             "amount": last["amount"] or 0,
-            "turnover_rate": 0,
+            "turnover_rate": round(last["turnover_rate"] or 0, 4),
             "change_percent": round(last["change_percent"] or 0, 2),
         }
 
