@@ -98,8 +98,9 @@ Web 端"数据健康"面板与前端"方法论"页的 `data` 分区都读这一�
   修复后 2026-11-27 的量能比从 **51.8×** 回到 **1.4×**，11-26 起各日恢复 `ok/warn`。
 - `turnover_rate` 不需要跟着重算：带成交额的东财行本来就存了源端换手率（与成交量单位无关），
   腾讯行的 turnover 由 `src/data/turnover.py` 用"股"口径补算，两条都不受这次修复影响。
-- `stock_analysis.volume` 是 ETL 从 klines 复制过来的，历史区间仍是旧口径；只有当查询
-  `/api/analysis` 的 `volume` 字段或把它当特征时才需要重跑 ETL。
+- `stock_analysis` 已于同日全量重跑 ETL（7,171,576 行，0 错误，1,277 秒）：`volume`/`amount`/`obv`
+  等体积类字段与修复后的 klines 对齐，抽样日期（2021-01-04、2023-06-30、2026-11-24、2026-11-27）
+  逐行比对 volume 差异为 0。
 
 ## 五、另一处口径隐患：`change_percent` 恒为 0
 

@@ -13,7 +13,7 @@
 - [x] 依赖锁收敛 (2026-11-29: `uv.lock` 按本仓库 pyproject 单独重生成, requires-python 与 pyproject 一致, CI/Docker 改 `--frozen`)
 - [x] 覆盖率下限闸门 (2026-11-29: CI `--cov-fail-under=55`, 当前 59%)
 - [x] 量能单位错位根因 (2026-11-29: 东财源"手"未换算, 与腾讯"股"混口径; 抓取侧已修, 历史修复脚本 `scripts/repair_kline_units.py` 干跑出 4,537,321 行待修)
-- [ ] 执行历史量能修复 (需 `--apply` 并重跑 ETL 使 turnover_rate 一致)
+- [x] 执行历史量能修复 (2026-11-29: 4,537,244 行 ×100 + 全量 ETL 重跑 21 分钟, analysis 与 klines 体积字段已对齐)
 - [x] 2026-11-27 脏数据定因 (腾讯源当天全量 + 东财历史混口径叠加; amount 缺失属腾讯源固有)
 - [ ] `stock_klines.change_percent` 恒 0 的取舍 (补算 or 标注废弃)
 
