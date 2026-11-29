@@ -17,8 +17,8 @@ from notify import digest, dingtalk
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
     """每个用例前后: 清环境变量与节流状态。"""
-    monkeypatch.delenv("DINGTALK_WEBHOOK", raising=False)
-    monkeypatch.delenv("DINGTALK_SECRET", raising=False)
+    for key in ("DINGTALK_WEBHOOK", "DINGTALK_SECRET", "STOCK_WEBHOOK_URL", "STOCK_WEBHOOK_SECRET"):
+        monkeypatch.delenv(key, raising=False)
     dingtalk.reset_throttle()
     yield
     dingtalk.reset_throttle()
@@ -31,6 +31,25 @@ def test_configured_reflects_env(monkeypatch):
     assert dingtalk.configured() is False
     monkeypatch.setenv("DINGTALK_WEBHOOK", "https://oapi.dingtalk.com/robot/send?access_token=abc")
     assert dingtalk.configured() is True
+
+
+def test_legacy_webhook_env_is_reused(monkeypatch):
+    """本机已有配置用 STOCK_WEBHOOK_URL / STOCK_WEBHOOK_SECRET, 新实现要能直接复用。"""
+    monkeypatch.setenv("STOCK_WEBHOOK_URL", "https://oapi.dingtalk.com/robot/send?access_token=legacy")
+    monkeypatch.setenv("STOCK_WEBHOOK_SECRET", "SEClegacy")
+    assert dingtalk.configured() is True
+    assert dingtalk.webhook().endswith("access_token=legacy")
+    assert dingtalk.secret() == "SEClegacy"
+
+    monkeypatch.setattr(dingtalk, "_post_json", lambda *a: (200, '{"errcode":0}'))
+    result = dingtalk.send_markdown("t", "b", force=True)
+    assert result.ok is True
+
+
+def test_new_env_wins_over_legacy(monkeypatch):
+    monkeypatch.setenv("STOCK_WEBHOOK_URL", "https://oapi.dingtalk.com/robot/send?access_token=legacy")
+    monkeypatch.setenv("DINGTALK_WEBHOOK", "https://oapi.dingtalk.com/robot/send?access_token=new")
+    assert dingtalk.webhook().endswith("access_token=new")
 
 
 def test_sign_is_hmac_sha256_of_timestamp_and_secret():
