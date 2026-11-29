@@ -35,6 +35,8 @@ services:
       - STOCK_ANALYSIS_DB_PATH=/app/apps/stock-analyzer/data/stock_analysis.db
       - STOCK_KLINES_DB_PATH=/app/apps/stock-analyzer/data/stock_klines.db
       - INVESTKIT_DB_PATH=/app/apps/stock-analyzer/data
+      # 启动即后台预热回测面板: 否则 /api/backtest、/api/portfolio 冷调用要整表读 5G 库
+      - WEB_WARM_BACKTEST=1
       # 容器内已随镜像带入 data_tools（仅本地镜像，不随公开仓库分发），
       # 开启后页面「股票」tab 出现「拉取最新数据」按钮（后台增量拉取 + ETL，进度可见）。
       # 数据目录与宿主共享。页面「拉取最新数据」按钮: 点击后转发宿主更新服务
