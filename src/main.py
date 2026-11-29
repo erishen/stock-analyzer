@@ -1243,6 +1243,44 @@ def run_ml_garch(args):
     run_garch(args)
 
 
+def run_notify(args):
+    """把当日横截面摘要推送到钉钉群机器人 (需 DINGTALK_WEBHOOK / 可选 DINGTALK_SECRET)。"""
+    from notify import build_digest, configured, send_markdown
+
+    logger.info("\n" + "=" * 60)
+    logger.info("📣 钉钉日报推送")
+    logger.info("=" * 60)
+
+    db_path = Path(args.db) if args.db else get_stock_analysis_db_path()
+    try:
+        digest = build_digest(db_path=db_path, top_n=args.top, date=args.date)
+    except (FileNotFoundError, ValueError) as e:
+        logger.error(f"❌ {e}")
+        logger.info("   请先运行: python -m src.main etl 生成分析库")
+        return 1
+
+    logger.info(
+        f"   交易日 {digest.date} · 覆盖 {digest.total_stocks:,} 只"
+        f" · 上涨 {digest.up:,} / 下跌 {digest.down:,}"
+        f" · 成交额 {digest.turnover_yi:,.0f} 亿"
+    )
+
+    if args.dry_run:
+        print(digest.markdown)
+        return 0
+    if not configured():
+        logger.warning("未配置 DINGTALK_WEBHOOK, 改为打印消息 (等同 --dry-run)")
+        print(digest.markdown)
+        return 1
+
+    result = send_markdown(digest.title, digest.markdown)
+    if not result.ok:
+        logger.error(f"❌ 推送失败: {result.detail}")
+        return 1
+    logger.info("✅ 已推送到钉钉")
+    return 0
+
+
 def main():
     logging.basicConfig(
         level=logging.INFO,
@@ -1582,6 +1620,12 @@ def main():
     ml_garch_parser.add_argument("--no-chart", action="store_true", help="不生成图表")
     ml_garch_parser.add_argument("--output", type=str, help="输出文件路径(JSON)")
 
+    notify_parser = subparsers.add_parser("notify", help="日报推送到钉钉群机器人 (需 DINGTALK_WEBHOOK)")
+    notify_parser.add_argument("--db", type=str, help="分析库路径")
+    notify_parser.add_argument("--date", type=str, help="指定交易日 (默认最新交易日)")
+    notify_parser.add_argument("--top", type=int, default=10, help="动量观察条数")
+    notify_parser.add_argument("--dry-run", action="store_true", help="只打印消息, 不发送")
+
     args = parser.parse_args()
 
     if args.command == "interactive":
@@ -1654,6 +1698,8 @@ def main():
         run_ml_cluster(args)
     elif args.command == "ml-garch":
         run_ml_garch(args)
+    elif args.command == "notify":
+        run_notify(args)
     else:
         parser.print_help()
 

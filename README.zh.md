@@ -37,6 +37,7 @@ A 股市场分析工具集 —— 面向日线 K 线的 ETL 数据管道、全�
 - **模拟交易** — 模拟持仓：记录仓位，基于 MA/MACD/RSI 的持仓诊断、止损 / 止盈提醒、交易历史
 - **🤖 AI 选股** — 用自然语言提问，系统对真实数据运行只读 Text2SQL 数据管道，并以图表、持仓诊断和动态追问给出回答
 - **ML 模型** — LightGBM 横截面排名（选股）、Isolation Forest 异常检测、K-Means 风格聚类、GARCH(1,1) 波动率建模（`src/ml/`，详见 [docs/ML_MODELS.md](docs/ML_MODELS.md)）
+- **钉钉日报推送（可选）** — 把最新横截面整理成一条 markdown 推到钉钉群机器人（支持加签，零新增依赖），推送失败不影响调用方（`src/notify/`，详见 [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md)）
 - **Web 界面** — React + Vite + TypeScript 前端，基于 ECharts，共 12 个 Tab，红涨绿跌配色，含术语字典与方法论说明
 
 ## 🚀 快速开始
@@ -181,6 +182,7 @@ make ml-cluster       # K-Means 聚类
 make ml-garch CODE=600000   # GARCH(1,1) 单股波动率建模
 make daily-update     # 每日增量更新 + ML 巡检(异常+聚类) + 钉钉推送
 make daily-update-ml  # 每日更新 + LightGBM 全量训练(较重)
+make notify           # 推送当日横截面摘要到钉钉 (需 DINGTALK_WEBHOOK / 可选 DINGTALK_SECRET)
 make dev              # 后端 :8001 + 前端 :3000，热更新，Ctrl+C 同时停止
 make web-build        # 构建前端到 src/web/static (由 FastAPI 托管)
 make web-public       # 构建并在 0.0.0.0 提供服务
