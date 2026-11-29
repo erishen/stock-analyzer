@@ -71,7 +71,6 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--test-start", type=str, default=DEFAULT_TEST_START)
     p.add_argument("--num-threads", type=int, default=4)
     p.add_argument("--output", type=str, default=None)
-    p.add_argument("--cache-dir", type=str, default=None, help="样本缓存目录(默认 output/cache)")
     return p.parse_args()
 
 
@@ -119,22 +118,15 @@ def split(frame: pd.DataFrame, args: argparse.Namespace) -> tuple[pd.DataFrame, 
 def main() -> int:
     args = parse_args()
 
-    cache_dir = Path(args.cache_dir or ROOT / "output/cache")
-    # 用 pickle 而非 parquet: 环境里没有 pyarrow, 不想为一个缓存引入新依赖
-    cache_file = cache_dir / f"ml_panel_{args.start_year}_{args.horizon}.pkl.gz"
-    if cache_file.exists():
-        print(f">>> 复用样本缓存 {cache_file}", file=sys.stderr, flush=True)
-        raw = pd.read_pickle(cache_file)
-    else:
-        print(">>> 加载数据", file=sys.stderr, flush=True)
-        raw = load_analysis_data(list(GBM_FEATURES), args.start_year, args.end_year, args.db)
-        raw = compute_forward_return(raw, args.horizon)
-        raw = filter_universe(raw, args.min_price)
-        raw = add_liquidity_exposure(raw)
-        raw = add_target_rank(raw)
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        raw.to_pickle(cache_file, compression="gzip")
-        print(f"  已缓存样本 {cache_file}", file=sys.stderr, flush=True)
+    # 原始面板复用 ml.common 的 loader 缓存 (按库 mtime+特征集+年份做 key),
+    # 这里不再另存一份派生样本: 后者含 fwd/target/liq 等列, gzip 后 ~670MB,
+    # 与 loader 的 ~37MB 缓存重复, 且脚本一改派生口径就静默复用旧样本。
+    print(">>> 加载数据", file=sys.stderr, flush=True)
+    raw = load_analysis_data(list(GBM_FEATURES), args.start_year, args.end_year, args.db)
+    raw = compute_forward_return(raw, args.horizon)
+    raw = filter_universe(raw, args.min_price)
+    raw = add_liquidity_exposure(raw)
+    raw = add_target_rank(raw)
     print(f"  样本: {len(raw):,} 行 / {raw['code'].nunique():,} 只", file=sys.stderr, flush=True)
 
     feats = list(GBM_FEATURES)
@@ -167,7 +159,6 @@ def main() -> int:
             "best_iteration": model.best_iteration,
         }
     }
-    base_test.to_pickle(cache_dir / "base_test_preds.pkl.gz", compression="gzip")
     print(
         f"  base 预测非空 {base_test['pred'].notna().mean():.3f} / liq 非空 {base_test['liq_pct'].notna().mean():.3f}",
         file=sys.stderr,
@@ -206,7 +197,6 @@ def main() -> int:
     # --- both 档: 桶内重排名 + 预测残差化 ---
     print(">>> both 档: 桶内重排名 + 预测残差化", file=sys.stderr, flush=True)
     both_test = residualize_predictions(feat_test, out_col="pred_neutral")
-    feat_test.to_pickle(cache_dir / "feature_test_preds.pkl.gz", compression="gzip")
     results["both"] = evaluate(both_test, "pred_neutral", args.horizon, args.top_n)
 
     results["limitations"] = [
