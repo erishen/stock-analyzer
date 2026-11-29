@@ -132,3 +132,60 @@ def test_daily_health_empty_db_raises(tmp_path):
     conn.close()
     with pytest.raises(ValueError):
         daily_health(db)
+
+
+def _make_multi_day_klines(path, days: int, daily_pct: float) -> None:
+    """N 个交易日, 每天全市场统一涨跌幅 daily_pct (%)。"""
+    import sqlite3
+
+    conn = sqlite3.connect(str(path))
+    conn.execute(
+        "CREATE TABLE stock_klines (code TEXT, date TEXT, open REAL, close REAL, high REAL, low REAL, volume REAL, amount REAL)"
+    )
+    close = 10.0
+    for d in range(days):
+        date = f"2026-11-{d + 1:02d}"
+        close = close * (1 + daily_pct / 100)
+        for i in range(20):
+            c = close + i * 0.1
+            conn.execute(
+                "INSERT INTO stock_klines VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (f"6000{i:02d}", date, c, c, c * 1.01, c * 0.99, 1000.0, 1e7),
+            )
+    conn.commit()
+    conn.close()
+
+
+def test_daily_health_dispersion_is_relative_to_baseline(tmp_path):
+    """成交额量能都正常, 只有离散度: 与自身基线同量级时不应报警。
+
+    这份库每天中位涨跌 ~7%, 绝对阈值(2.5%)会天天误报, 相对基线(2x/3x)才合理。
+    """
+    db = tmp_path / "klines.db"
+    _make_multi_day_klines(db, days=8, daily_pct=7.0)
+    h = daily_health(db)
+    assert h.baseline_dispersion is not None
+    assert h.baseline_dispersion > 5.0
+    assert h.median_abs_change_pct is not None
+    assert not any("中位绝对涨跌" in f for f in h.flags)
+    assert h.verdict == VERDICT_OK
+
+
+def test_daily_health_flags_dispersion_far_above_baseline(tmp_path):
+    """同一份 7% 噪声库里插一天 20% 的跳变 → 超过 2x 基线, 必须报。"""
+    import sqlite3
+
+    db = tmp_path / "klines.db"
+    _make_multi_day_klines(db, days=8, daily_pct=7.0)
+    conn = sqlite3.connect(str(db))
+    close = 10.0 * (1.07**8) * 1.20
+    for i in range(20):
+        c = close + i * 0.1
+        conn.execute(
+            "INSERT INTO stock_klines VALUES (?, '2026-11-09', ?, ?, ?, ?, 1000.0, 10000000.0)",
+            (f"6000{i:02d}", c, c, c * 1.01, c * 0.99),
+        )
+    conn.commit()
+    conn.close()
+    h = daily_health(db, "2026-11-09")
+    assert any("中位绝对涨跌" in f for f in h.flags)
