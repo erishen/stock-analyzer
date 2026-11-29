@@ -7,6 +7,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from .. import api as _api
+from ..api_cache import run_cached
 from ..schemas import (
     MarketHistoryResponse,
     MarketTimingResponse,
@@ -149,7 +150,7 @@ async def get_sector(http_request: Request, refresh: bool = False):
         ).to_dict()
 
     try:
-        data = _api.run_cached("sector", {}, _compute, force_refresh=refresh)
+        data = run_cached("sector", {}, _compute, force_refresh=refresh)
         return JSONResponse(content=data)
     except Exception as e:
         return JSONResponse(content=SectorResponse(success=False, error=_api._safe_error(e)).to_dict())
@@ -184,7 +185,7 @@ async def get_market_timing(http_request: Request, refresh: bool = False):
         ).to_dict()
 
     try:
-        data = _api.run_cached("market_timing", {}, _compute, force_refresh=refresh)
+        data = run_cached("market_timing", {}, _compute, force_refresh=refresh)
         return JSONResponse(content=data)
     except Exception as e:
         return JSONResponse(content=MarketTimingResponse(success=False, error=_api._safe_error(e)).to_dict())
@@ -317,7 +318,7 @@ async def market_history(days: int = 90):
         ).to_dict()
 
     try:
-        data = _api.run_cached("market_history", {"days": days}, _compute, force_refresh=False)
+        data = run_cached("market_history", {"days": days}, _compute, force_refresh=False)
         return JSONResponse(content=data)
     except Exception as e:
         return JSONResponse(content=MarketHistoryResponse(success=False, error=_api._safe_error(e)).to_dict())

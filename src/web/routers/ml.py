@@ -12,6 +12,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from .. import api as _api
+from ..api_cache import run_cached
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +51,7 @@ async def ml_anomaly(http_request: Request, refresh: bool = False):
         def _compute():
             return compute_anomaly_report(db_path=_api.db_path, top_n=20)
 
-        data = _api.run_cached("ml_anomaly", {}, _compute, force_refresh=refresh)
+        data = run_cached("ml_anomaly", {}, _compute, force_refresh=refresh)
         return JSONResponse(content=data)
     except Exception as e:
         return _ml_error(e)
@@ -70,7 +71,7 @@ async def ml_cluster(http_request: Request, k: int = 6, refresh: bool = False):
         def _compute():
             return compute_cluster_report(k=k, db_path=_api.db_path)
 
-        data = _api.run_cached("ml_cluster", {"k": k}, _compute, force_refresh=refresh)
+        data = run_cached("ml_cluster", {"k": k}, _compute, force_refresh=refresh)
         return JSONResponse(content=data)
     except Exception as e:
         return _ml_error(e)
