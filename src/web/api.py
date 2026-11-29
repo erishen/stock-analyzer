@@ -11,7 +11,7 @@ import threading
 import time
 from collections import deque
 from contextlib import asynccontextmanager, suppress
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -61,13 +61,17 @@ def _warm_backtest_panel() -> None:
     if os.environ.get("WEB_WARM_BACKTEST", "0").strip() != "1":
         return
     started = time.time()
+    # 等 uvicorn 起完再抢 IO: 预热要读几百万行, 提前跑会把启动期的健康检查拖成 unhealthy。
+    time.sleep(20)
     try:
         from strategy.backtest import BacktestEngine
 
+        # 与页面默认值对齐: 回测面板默认取最近 3 年(面板本身按起始年缓存)
+        default_start = (datetime.now() - timedelta(days=365 * 3)).strftime("%Y-%m-%d")
         engine = BacktestEngine(db_path)
         engine.connect()
         try:
-            panel = engine.get_all_stock_data()
+            panel = engine.get_all_stock_data(default_start)
         finally:
             engine.close()
     except Exception as e:  # 预热失败不能影响服务可用性

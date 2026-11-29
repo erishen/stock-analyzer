@@ -12,7 +12,7 @@ Strategy Backtester for Stock Analyzer.
 import logging
 import sqlite3
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -716,13 +716,38 @@ class BacktestEngine:
         if self.conn:
             self.conn.close()
 
-    def get_all_stock_data(self) -> dict[str, dict[str, np.ndarray]]:
-        """获取所有股票数据, 编译为按列 numpy 数组并缓存。
+    # 面板起点相对回测起点再留的缓冲: 动量/波动率窗口 20 根, 加上节假日与停牌,
+    # 150 个自然日足够覆盖; 少读的部分不影响 [start_date, end_date] 内的任何选股日。
+    PANEL_LOOKBACK_DAYS = 150
+
+    def _panel_floor(self, start_date: str | None) -> str | None:
+        if not start_date:
+            return None
+        try:
+            begin = datetime.strptime(str(start_date)[:10], "%Y-%m-%d").date()
+        except ValueError:
+            return None
+        floor = begin - timedelta(days=self.PANEL_LOOKBACK_DAYS)
+        # 对齐到年初: 面板按 (库, mtime, 起始年) 缓存, 同一年内不同 start_date 共用一份,
+        # 否则预热出来的面板和真实请求的 key 几乎永远对不上。
+        return f"{floor.year}-01-01"
+
+    def get_all_stock_data(self, start_date: str | None = None) -> dict[str, dict[str, np.ndarray]]:
+        """获取股票数据, 编译为按列 numpy 数组并缓存。
+
+        Args:
+            start_date: 回测起始日; 给了就只读到 (起始日 - PANEL_LOOKBACK_DAYS),
+                否则读全历史。慢接口的痛点是整表 5G 的随机行查找, 少读 3 年能砍掉一半以上。
 
         Returns:
             dict[code, dict[列名, np.ndarray]]; 含预计算动量/波动率/多因子动量列。
         """
-        key = (str(self.db_path), getattr(self.db_path, "stat", None) and self.db_path.stat().st_mtime)
+        floor = self._panel_floor(start_date)
+        key = (
+            str(self.db_path),
+            getattr(self.db_path, "stat", None) and self.db_path.stat().st_mtime,
+            floor,
+        )
         if key in _COMPILED_CACHE:
             return _COMPILED_CACHE[key]
 
@@ -731,10 +756,11 @@ class BacktestEngine:
         # 峰值降到约 600MB; 预计算列仍在拼接后按票算, 窗口可跨年不截断。
         buffers: dict[str, dict[str, list[np.ndarray]]] = {}
         dropped = 0
-        for year in self._analysis_years():
+        for year in self._analysis_years(floor):
+            lower = f"max('{year}-01-01', '{floor}')" if floor else f"'{year}-01-01'"
             df = pd.read_sql_query(
                 "SELECT code, date, close, volume, rsi, boll_upper, boll_lower, ma5, ma10, ma20 "
-                f"FROM stock_analysis WHERE date >= '{year}-01-01' AND date < '{year + 1}-01-01' "
+                f"FROM stock_analysis WHERE date >= {lower} AND date < '{year + 1}-01-01' "
                 "ORDER BY code, date",
                 self.conn,
             )
@@ -763,12 +789,15 @@ class BacktestEngine:
         _COMPILED_CACHE[key] = all_data
         return all_data
 
-    def _analysis_years(self) -> range:
+    def _analysis_years(self, floor: str | None = None) -> range:
         """分析库覆盖的年份区间; 用来按年切片, 避免一次性读整表。"""
         row = self.conn.execute("SELECT MIN(date), MAX(date) FROM stock_analysis").fetchone()
         if not row or not row[0] or not row[1]:
             return range(0)
-        return range(int(str(row[0])[:4]), int(str(row[1])[:4]) + 1)
+        first = int(str(row[0])[:4])
+        if floor:
+            first = max(first, int(floor[:4]))
+        return range(first, int(str(row[1])[:4]) + 1)
 
     def get_date_range(self, all_data: dict[str, dict[str, np.ndarray]]) -> list[str]:
         """获取日期范围"""
@@ -855,7 +884,7 @@ class BacktestEngine:
         Returns:
             回测结果
         """
-        all_data = self.get_all_stock_data()
+        all_data = self.get_all_stock_data(start_date)
         dates = self.get_date_range(all_data)
 
         # 时间段过滤: 取 [start_date, end_date] 闭区间内的交易日
