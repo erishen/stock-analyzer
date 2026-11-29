@@ -11,7 +11,6 @@ Strategy Backtester for Stock Analyzer.
 
 import logging
 import sqlite3
-import sys
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -20,7 +19,6 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 from config import get_stock_analysis_db_path
 from constants import is_excluded_stock
 from data import get_stock_info_fetcher, get_stock_name

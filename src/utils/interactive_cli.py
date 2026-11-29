@@ -5,12 +5,10 @@ Interactive CLI for Stock Analyzer.
 
 import logging
 import os
-import sys
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from rich.console import Console
 from rich.panel import Panel

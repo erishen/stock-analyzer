@@ -12,14 +12,15 @@
 
 from __future__ import annotations
 
+import logging
+
+logger = logging.getLogger(__name__)
 import sqlite3
-import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 from config import get_stock_analysis_db_path
 from ml.common import project_root, report_path, require_ml, resolve_stock_code, save_json_report
 
@@ -191,9 +192,9 @@ def compute_garch_report(
 def run_garch(args) -> None:
     """CLI 入口：对单股拟合 GARCH(1,1) 并输出波动率预测报告。"""
     require_ml("arch")
-    print(f">>> 加载 {args.code} 日收益 (最近 {args.window} 日)...", file=sys.stderr, flush=True)
+    logger.info(f">>> 加载 {args.code} 日收益 (最近 {args.window} 日)...")
     returns = load_stock_returns(args.code, args.window, args.db)
-    print(f"  样本: {len(returns)} 个交易日", file=sys.stderr, flush=True)
+    logger.info(f"  样本: {len(returns)} 个交易日")
 
     model = GARCHVolatility(horizon=args.horizon, dist=args.dist)
     model.fit(returns)
@@ -211,15 +212,15 @@ def run_garch(args) -> None:
     if not args.no_chart:
         chart = project_root() / "output" / "charts" / f"ml_garch_{args.code}.png"
         plot_garch(returns, model, args.code, chart)
-        print(f"📈 已保存图表: {chart}", file=sys.stderr)
+        logger.info(f"📈 已保存图表: {chart}")
 
     s = summary
-    print(
+    logger.info(
         f"\nGARCH(1,1) {args.code}: ω={s['params']['omega']:.6f} α={s['params']['alpha']:.3f} "
         f"β={s['params']['beta']:.3f} 持续性={s['params']['persistence']:.3f}"
     )
-    print(
+    logger.info(
         f"条件波动率: 当前 {s['current_conditional_vol_pct']:.3f}% | "
         f"未来{args.horizon}日 {s['forecast_vol_pct']:.3f}% | 年化 {s['annualized_vol_pct']:.2f}%"
     )
-    print(f"已实现 30 日年化: {s['realized_vol_30d_pct']:.2f}% (对比基准)")
+    logger.info(f"已实现 30 日年化: {s['realized_vol_30d_pct']:.2f}% (对比基准)")

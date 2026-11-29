@@ -21,14 +21,11 @@
 
 import logging
 import sqlite3
-import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from strategy.backtest import BacktestEngine
 from web.paper_trading import PaperPortfolio
