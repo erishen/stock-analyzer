@@ -108,3 +108,48 @@ def test_import_ml_helper_raises():
 
     with pytest.raises(RuntimeError):
         require_ml("does_not_exist_pkg")
+
+
+def _make_analysis_db(path) -> None:
+    """最小分析库: 两年各两只票。"""
+    import sqlite3
+
+    conn = sqlite3.connect(str(path))
+    conn.execute("CREATE TABLE stock_analysis (code TEXT, date TEXT, close REAL, rsi REAL)")
+    for code in ("600000", "600001"):
+        for date, close in (("2025-06-30", 10.0), ("2026-06-30", 11.0)):
+            conn.execute("INSERT INTO stock_analysis VALUES (?, ?, ?, ?)", (code, date, close, 50.0))
+    conn.commit()
+    conn.close()
+
+
+def test_load_analysis_data_caches_panel(tmp_path):
+    """同一库+同特征二次加载读缓存; 库变化后 key 失效。"""
+    from ml.common import load_analysis_data
+
+    db = tmp_path / "analysis.db"
+    _make_analysis_db(db)
+    cache_dir = tmp_path / "cache"
+
+    first = load_analysis_data(["close", "rsi"], 2025, 2027, db_path=str(db), cache_dir=cache_dir)
+    assert len(first) == 4
+    files = list(cache_dir.glob("ml_panel_*.pkl.gz"))
+    assert len(files) == 1
+
+    second = load_analysis_data(["close", "rsi"], 2025, 2027, db_path=str(db), cache_dir=cache_dir)
+    pd.testing.assert_frame_equal(first, second)
+
+    # 改库 → mtime 变 → 新 key, 旧缓存不再命中
+    import sqlite3
+    import time
+
+    time.sleep(0.01)
+    conn = sqlite3.connect(str(db))
+    conn.execute("INSERT INTO stock_analysis VALUES ('600002', '2026-07-01', 12.0, 60.0)")
+    conn.commit()
+    conn.close()
+
+    third = load_analysis_data(["close", "rsi"], 2025, 2027, db_path=str(db), cache_dir=cache_dir)
+    assert len(third) == 5
+    assert len(list(cache_dir.glob("ml_panel_*.pkl.gz"))) == 2
+    assert second.rsi.dtype == "float32"
