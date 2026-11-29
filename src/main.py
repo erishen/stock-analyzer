@@ -20,7 +20,7 @@ if _ENV_FILE.exists():
             _k, _, _v = _s.partition("=")
             os.environ.setdefault(_k.strip(), _v.strip())
 
-from config import DATA_DIR, OUTPUT_DIR, get_stock_analysis_db_path
+from config import DATA_DIR, OUTPUT_DIR, get_stock_analysis_db_path, get_stock_klines_db_path
 
 logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).parent.parent
@@ -1281,6 +1281,48 @@ def run_notify(args):
     return 0
 
 
+def run_data_health(args):
+    """日级数据体检 (成交额缺失/涨跌分布/量能/OHLC 一致性), 可选推钉钉告警。"""
+    import json as _json
+
+    from data.quality import daily_health
+
+    logger.info("\n" + "=" * 60)
+    logger.info("🩺 行情数据体检")
+    logger.info("=" * 60)
+
+    db_path = Path(args.db) if args.db else get_stock_klines_db_path()
+    try:
+        health = daily_health(db_path, date=args.date)
+    except (FileNotFoundError, ValueError) as e:
+        logger.error(f"❌ {e}")
+        return 2
+
+    if args.json:
+        print(_json.dumps(health.to_dict(), ensure_ascii=False, indent=2))
+    else:
+        logger.info(f"   {health.summary()}")
+        for flag in health.flags:
+            logger.warning(f"   ⚠️ {flag}")
+
+    if health.verdict != "ok" and args.alert:
+        from notify import send_markdown
+
+        title = f"数据体检 {health.verdict}"
+        body = "\n".join(
+            [
+                "### 行情数据体检告警",
+                f"> 交易日 {health.date} · 结论 **{health.verdict}**",
+                "",
+                *[f"- {f}" for f in health.flags],
+            ]
+        )
+        result = send_markdown(title, body)
+        logger.info("   " + ("✅ 已推送告警" if result.ok else f"推送未发送: {result.detail}"))
+
+    return 0 if health.verdict == "ok" else (3 if health.verdict == "warn" else 4)
+
+
 def main():
     logging.basicConfig(
         level=logging.INFO,
@@ -1620,6 +1662,12 @@ def main():
     ml_garch_parser.add_argument("--no-chart", action="store_true", help="不生成图表")
     ml_garch_parser.add_argument("--output", type=str, help="输出文件路径(JSON)")
 
+    health_parser = subparsers.add_parser("data-health", help="日级数据体检 (成交额缺失/涨跌分布/量能/OHLC 一致)")
+    health_parser.add_argument("--db", type=str, help="K 线库路径")
+    health_parser.add_argument("--date", type=str, help="指定交易日 (默认最新)")
+    health_parser.add_argument("--json", action="store_true", help="输出 JSON (脚本/管道用)")
+    health_parser.add_argument("--alert", action="store_true", help="结论非 ok 时推钉钉告警")
+
     notify_parser = subparsers.add_parser("notify", help="日报推送到钉钉群机器人 (需 DINGTALK_WEBHOOK)")
     notify_parser.add_argument("--db", type=str, help="分析库路径")
     notify_parser.add_argument("--date", type=str, help="指定交易日 (默认最新交易日)")
@@ -1700,6 +1748,8 @@ def main():
         run_ml_garch(args)
     elif args.command == "notify":
         run_notify(args)
+    elif args.command == "data-health":
+        run_data_health(args)
     else:
         parser.print_help()
 

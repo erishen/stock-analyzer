@@ -404,19 +404,19 @@ class StockDataFetcher:
         if not self._conn:
             self.connect()
 
-        valid = []
-        for record in records:
-            try:
-                prices = (record["open"], record["close"], record["high"], record["low"])
-                if any((p is None or p != p or p <= 0) for p in prices):
-                    continue  # NaN / None / 非正价 → 丢弃
-            except (KeyError, TypeError):
-                continue
-            valid.append(record)
+        # 统一走 data/quality 的硬性校验: OHLC 非正/NaN、high-low 未包住 open-close 一律丢弃。
+        # (跨截面的异常 —— 例如成交额缺失率暴涨、成交量单位从"手"变"股" —— 单只票看不出来,
+        #  由 `python -m src.main data-health` 在日级体检里拦。)
+        from data.quality import filter_valid_bars
+
+        valid, dropped = filter_valid_bars(records)
+        if dropped:
+            detail = ", ".join(f"{k}: {v}" for k, v in dropped.items())
+            logger.warning(f"K线 {sum(dropped.values())} 条未通过合法性校验, 已丢弃 ({detail})")
 
         if not valid:
             if records:
-                logger.warning(f"K线全部行价格非法(OHLC<=0), 丢弃 {len(records)} 条")
+                logger.warning(f"K线全部行未通过合法性校验, 丢弃 {len(records)} 条")
             return
 
         for record in valid:
