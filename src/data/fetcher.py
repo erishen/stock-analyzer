@@ -256,7 +256,10 @@ class StockDataFetcher:
         return v if v in ("tencent", "eastmoney", "auto") else "tencent"
 
     def _fetch_from_eastmoney(self, code: str, start_date: str | None, end_date: str | None, adjust: str) -> list[dict]:
-        """东财源 K 线 (stock_zh_a_hist): 字段最全, 含成交额/振幅/涨跌幅/换手率。"""
+        """东财源 K 线 (stock_zh_a_hist): 字段最全, 含成交额/振幅/涨跌幅/换手率。
+
+        单位: 东财 `成交量` 是手、`成交额` 是元; 落库前成交量统一 ×100 转股。
+        """
         df = self.akshare.stock_zh_a_hist(
             symbol=code,
             period="daily",
@@ -282,7 +285,10 @@ class StockDataFetcher:
                     "close": float(row.get("收盘", 0)),
                     "high": float(row.get("最高", 0)),
                     "low": float(row.get("最低", 0)),
-                    "volume": float(row.get("成交量", 0)),
+                    # 东财 `成交量` 单位是手, 库内统一为股 (腾讯/新浪源已是股)。
+                    # 历史 bug: 这里直接写了手, 导致凡走东财回退的票, 量能比别处小 100 倍
+                    # (2026-11-27 体检发现的"量能×51.8"根因之一)。
+                    "volume": float(row.get("成交量", 0)) * 100,
                     "amount": float(row.get("成交额", 0)),
                     "amplitude": float(row.get("振幅", 0)),
                     "change_percent": float(row.get("涨跌幅", 0)),
