@@ -120,17 +120,53 @@ def is_st(name: str) -> bool:
     return "ST" in name.upper() or "退" in name
 
 
+def _panel_cache_file(
+    db: Path, features: list[str], start_year: int, end_year: int, cache_dir: Path | None = None
+) -> Path:
+    """面板缓存文件: 以库路径+mtime+特征集+年份区间为键, 任一变化即失效。"""
+    import hashlib
+
+    payload = "|".join(
+        [
+            str(db.resolve()),
+            f"{db.stat().st_mtime_ns}",
+            f"{start_year}-{end_year}",
+            ",".join(sorted(set(features))),
+        ]
+    )
+    digest = hashlib.md5(payload.encode()).hexdigest()[:12]
+    root = Path(cache_dir) if cache_dir else project_root() / "output" / "cache"
+    return root / f"ml_panel_{digest}.pkl.gz"
+
+
 def load_analysis_data(
     features: list[str],
     start_year: int = 2020,
     end_year: int = 2027,
     db_path: str | None = None,
+    use_cache: bool = True,
+    cache_dir: Path | None = None,
 ) -> pd.DataFrame:
     """分年加载分析库并降内存。
 
     返回列：code, date, *features（float32 降内存）。按 code/date 稳定排序。
+
+    SQLite 按日期区间读 4.8G 宽表, 单年约 1.2M 行 × 30 列, 实测 40s 左右(主要是
+    随机行查找的磁盘 I/O)。同一份库+同一组特征往往会反复加载(对照实验/滚动验证),
+    因此默认落一份 gzip pickle 面板缓存: 首读慢, 之后秒级; 库 mtime 或特征集一变
+    自动换 key, 不会读到过期数据。``use_cache=False`` 可强制重新读库。
     """
     db = Path(db_path or get_stock_analysis_db_path())
+    cache_file = _panel_cache_file(db, features, start_year, end_year, cache_dir=cache_dir)
+    if use_cache and cache_file.exists():
+        try:
+            df = pd.read_pickle(cache_file, compression="gzip")
+            print(f"  命中面板缓存 {cache_file.name} ({len(df):,} 行)", file=sys.stderr, flush=True)
+            return df
+        except Exception as e:  # 缓存损坏就重新读库, 不阻断实验
+            print(f"  缓存读取失败({type(e).__name__}), 重新读库", file=sys.stderr, flush=True)
+            cache_file.unlink(missing_ok=True)
+
     import sqlite3
 
     cols = ", ".join(["code", "date", *features])
@@ -148,6 +184,13 @@ def load_analysis_data(
             print(f"  加载 {y}: {len(df):,} 行", file=sys.stderr, flush=True)
     df = pd.concat(chunks, ignore_index=True)
     df.sort_values(["code", "date"], kind="stable", ignore_index=True, inplace=True)
+    if use_cache:
+        try:
+            cache_file.parent.mkdir(parents=True, exist_ok=True)
+            df.to_pickle(cache_file, compression="gzip")
+            print(f"  面板缓存已写入 {cache_file.name}", file=sys.stderr, flush=True)
+        except Exception as e:  # 缓存写失败不影响实验
+            print(f"  面板缓存写入失败({type(e).__name__}), 跳过", file=sys.stderr, flush=True)
     return df
 
 
