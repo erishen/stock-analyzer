@@ -48,6 +48,34 @@ init_cache(db_path)
 # 模拟仓 (懒初始化, 存储于 data/paper_portfolio.json)
 
 
+def _warm_backtest_panel() -> None:
+    """启动后台预热回测面板。
+
+    /api/backtest 与 /api/portfolio 的冷调用要把 5G 分析库的整张宽表读成
+    按票的 numpy 数组(7 百万行 × 10 列), 内存吃紧时实测超过 10 分钟, 前端只能超时。
+    面板与「数据更新」绑定: 库 mtime 一变 key 就失效, 所以预热放在服务启动时,
+    由每日更新后的容器重启自然带上; 请求侧仍按原逻辑缓存结果。
+    默认关闭, 由 WEB_WARM_BACKTEST=1 开启(容器 compose 已设), 本地 dev 不必每次
+    reload 都重读全库。
+    """
+    if os.environ.get("WEB_WARM_BACKTEST", "0").strip() != "1":
+        return
+    started = time.time()
+    try:
+        from strategy.backtest import BacktestEngine
+
+        engine = BacktestEngine(db_path)
+        engine.connect()
+        try:
+            panel = engine.get_all_stock_data()
+        finally:
+            engine.close()
+    except Exception as e:  # 预热失败不能影响服务可用性
+        logger.warning(f"回测面板预热失败({type(e).__name__}): {e}")
+        return
+    logger.info(f"回测面板预热完成: {len(panel):,} 只 / {time.time() - started:.1f}s")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("\n📊 Stock Analyzer Web Server")
@@ -59,6 +87,7 @@ async def lifespan(app: FastAPI):
         Path(os.environ.get("STOCK_UPDATE_STATUS_FILE", "/tmp/stock_analyzer_update_status.json")).unlink(
             missing_ok=True
         )
+    threading.Thread(target=_warm_backtest_panel, name="warm-backtest-panel", daemon=True).start()
     yield
     logger.info("\n👋 服务器关闭")
 

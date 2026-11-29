@@ -5,6 +5,7 @@ Web API 模块测试
 
 import sqlite3
 import tempfile
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -433,3 +434,13 @@ def test_data_health_endpoint(client, tmp_path, monkeypatch):
     assert resp.status_code == 200
     assert body["success"] is True
     assert body["health"]["verdict"] == "ok"
+
+
+def test_warm_backtest_panel_is_off_by_default(monkeypatch):
+    """未显式开启预热时不读库: dev 的 watch 重启不该背上几分钟全表扫描。"""
+    from src.web import api
+
+    monkeypatch.delenv("WEB_WARM_BACKTEST", raising=False)
+    started = time.monotonic()
+    api._warm_backtest_panel()
+    assert time.monotonic() - started < 1.0
