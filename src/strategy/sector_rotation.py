@@ -216,9 +216,7 @@ class SectorRotationAnalyzer:
         # PIT: 该日尚未上市 / 已停止更新的标的不能进板块样本(静态名单会带上它们)
         pit = self._pit_universe(date, db_path)
         if pit is not None:
-            match_codes = [
-                c for c in match_codes if (c[2:] if c[:2] in ("sh", "sz") else c) in pit
-            ]
+            match_codes = [c for c in match_codes if (c[2:] if c[:2] in ("sh", "sz") else c) in pit]
             if not match_codes:
                 return None
 

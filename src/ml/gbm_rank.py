@@ -35,6 +35,14 @@ from ml.common import (
     require_ml,
     save_json_report,
 )
+from ml.neutral import (
+    add_liquidity_exposure,
+    backtest_decile_band,
+    exposure_ic,
+    mid_decile_summary,
+    neutralize_features,
+    residualize_predictions,
+)
 
 # 默认切分（train/valid 尾部各留 ~1 个月 embargo，目标窗口不跨切分点）
 DEFAULT_TRAIN_END = "2023-11-30"
@@ -130,6 +138,7 @@ def backtest_topn(
     test: pd.DataFrame,
     rebalance_dates: list[str],
     top_n: int = 10,
+    pred_col: str = "pred",
     initial_capital: float = 100_000.0,
     comm_rate: float = 0.0003,
     stamp_rate: float = 0.001,
@@ -152,7 +161,7 @@ def backtest_topn(
         if rng is not None:
             picked = day.sample(n=top_n, random_state=seed + i)["code"].tolist()
         else:
-            picked = day.nlargest(top_n, "pred")["code"].tolist()
+            picked = day.nlargest(top_n, pred_col)["code"].tolist()
 
         start_capital = capital
         pos_value = capital / len(picked)
@@ -200,14 +209,14 @@ def equal_weight_baseline(
     }
 
 
-def evaluate_deciles(test: pd.DataFrame, rebalance_dates: list[str]) -> dict:
+def evaluate_deciles(test: pd.DataFrame, rebalance_dates: list[str], *, pred_col: str = "pred") -> dict:
     """十分位组合平均期收益%（D1=预测最差, D10=预测最好）。"""
     rows = []
     for t in rebalance_dates:
-        day = test[test["date"] == t].dropna(subset=["fwd"]).copy()
+        day = test[test["date"] == t].dropna(subset=["fwd", pred_col]).copy()
         if len(day) < 100:
             continue
-        day["decile"] = pd.qcut(day["pred"], 10, labels=False, duplicates="drop") + 1
+        day["decile"] = pd.qcut(day[pred_col], 10, labels=False, duplicates="drop") + 1
         g = day.groupby("decile")["fwd"].mean()
         for d, r in g.items():
             rows.append({"date": t, "decile": int(d), "fwd": float(r)})
@@ -240,9 +249,14 @@ def run_gbm(args, progress_callback=None) -> None:
     df = load_analysis_data(feats, args.start_year, args.end_year, args.db)
     df = compute_forward_return(df, args.horizon)
     _cb("特征工程")
-    print(">>> 特征工程（ST/低价过滤 + 横截面排名归一化）...", file=sys.stderr, flush=True)
+    print(">>> 特征工程（ST/低价过滤 + 流动性暴露 + 横截面归一化）...", file=sys.stderr, flush=True)
     df = filter_universe(df, args.min_price)
-    df = add_cross_sectional_ranks(df, feats)
+    neutral_mode = str(getattr(args, "neutralize", "none") or "none").lower()
+    if neutral_mode not in ("none", "feature", "pred", "both"):
+        raise SystemExit(f"未知中性化模式 {neutral_mode}，可选 none/feature/pred/both")
+    df = add_liquidity_exposure(df)
+    # 特征级(桶内重排名)会让特征不再携带"大小票"信息; 否则用全市场排名
+    df = neutralize_features(df, feats) if neutral_mode in ("feature", "both") else add_cross_sectional_ranks(df, feats)
     df = add_target_rank(df)
 
     train_end = args.train_end or DEFAULT_TRAIN_END
@@ -266,7 +280,16 @@ def run_gbm(args, progress_callback=None) -> None:
     _cb("评估")
     print(">>> 样本外评估...", file=sys.stderr, flush=True)
     test["pred"] = model.predict(test)
-    ic = daily_rankic(test).dropna()
+    # 诊断: 预测里有多少只是"流动性暴露"本身(日度 pred vs liq_pct 截面相关)
+    exposure_before = exposure_ic(test)
+    pred_col = "pred"
+    if neutral_mode in ("pred", "both"):
+        # 预测级中性化: 扣掉能被流动性解释的部分, 再按日内排名重估
+        test = residualize_predictions(test, out_col="pred_neutral")
+        pred_col = "pred_neutral"
+    exposure_after = exposure_ic(test, pred_col=pred_col)
+
+    ic = daily_rankic(test, pred=pred_col).dropna()
     ic_stats = {
         "mean_ic": round(float(ic.mean()), 4),
         "ic_std": round(float(ic.std()), 4),
@@ -278,10 +301,12 @@ def run_gbm(args, progress_callback=None) -> None:
 
     all_dates = sorted(test["date"].unique())
     rebalance = all_dates[:: args.horizon][:-1]
-    _ml_capital, ml_stats = backtest_topn(test, rebalance, args.top_n)
-    _rand_capital, rand_stats = backtest_topn(test, rebalance, args.top_n, seed=42)
+    _ml_capital, ml_stats = backtest_topn(test, rebalance, args.top_n, pred_col=pred_col)
+    _rand_capital, rand_stats = backtest_topn(test, rebalance, args.top_n, seed=42, pred_col=pred_col)
     ew_stats = equal_weight_baseline(test, rebalance)
-    decile = evaluate_deciles(test, rebalance)
+    decile = evaluate_deciles(test, rebalance, pred_col=pred_col)
+    mid = mid_decile_summary(test, rebalance, pred_col=pred_col)
+    mid_band = backtest_decile_band(test, rebalance, decile_lo=3, decile_hi=7, pred_col=pred_col)
 
     top_feats = model.feature_importance("gain")[:15]
 
@@ -296,6 +321,7 @@ def run_gbm(args, progress_callback=None) -> None:
             "best_iteration": model.best_iteration,
             "top_n": args.top_n,
             "min_price": args.min_price,
+            "neutralize": neutral_mode,
         },
         "rankic": ic_stats,
         "decile": decile,
@@ -303,6 +329,14 @@ def run_gbm(args, progress_callback=None) -> None:
             "ml_topn": ml_stats,
             "random_n": rand_stats,
             "equal_weight": ew_stats,
+        },
+        "neutral": {
+            "mode": neutral_mode,
+            "exposure_ic_before": exposure_before,
+            "exposure_ic_after": exposure_after,
+            "pred_col": pred_col,
+            "mid_decile": mid,
+            "mid_band_backtest": mid_band,
         },
         "feature_importance_top15": top_feats,
         "limitations": [

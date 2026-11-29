@@ -14,6 +14,7 @@ eit_time 区分版本。查询侧必须按 as_of_date 取 notice_date <= as_of �
   python scripts/build_financial_pit.py --start 2014 --end 2026
   python scripts/build_financial_pit.py --report-dates 2025-12-31,2026-09-30
 """
+
 from __future__ import annotations
 
 import argparse
@@ -32,16 +33,45 @@ PAGE_SIZE = 500
 
 # 东财字段 -> 本地列（保持原名便于溯源）
 COLUMNS = [
-    "SECURITY_CODE", "SECURITY_NAME_ABBR", "SECURITY_TYPE", "REPORTDATE",
-    "NOTICE_DATE", "EITIME", "UPDATE_DATE", "DATATYPE", "QDATE",
-    "BASIC_EPS", "DEDUCT_BASIC_EPS", "TOTAL_OPERATE_INCOME",
-    "PARENT_NETPROFIT", "WEIGHTAVG_ROE", "YSTZ", "SJLTZ", "YSHZ", "SJLHZ",
-    "BPS", "MGJYXJJE", "XSMLL", "ZXGXL", "ASSIGNDSCRPT", "ORG_CODE",
+    "SECURITY_CODE",
+    "SECURITY_NAME_ABBR",
+    "SECURITY_TYPE",
+    "REPORTDATE",
+    "NOTICE_DATE",
+    "EITIME",
+    "UPDATE_DATE",
+    "DATATYPE",
+    "QDATE",
+    "BASIC_EPS",
+    "DEDUCT_BASIC_EPS",
+    "TOTAL_OPERATE_INCOME",
+    "PARENT_NETPROFIT",
+    "WEIGHTAVG_ROE",
+    "YSTZ",
+    "SJLTZ",
+    "YSHZ",
+    "SJLHZ",
+    "BPS",
+    "MGJYXJJE",
+    "XSMLL",
+    "ZXGXL",
+    "ASSIGNDSCRPT",
+    "ORG_CODE",
 ]
 NUMERIC = {
-    "BASIC_EPS", "DEDUCT_BASIC_EPS", "TOTAL_OPERATE_INCOME",
-    "PARENT_NETPROFIT", "WEIGHTAVG_ROE", "YSTZ", "SJLTZ", "YSHZ", "SJLHZ",
-    "BPS", "MGJYXJJE", "XSMLL", "ZXGXL",
+    "BASIC_EPS",
+    "DEDUCT_BASIC_EPS",
+    "TOTAL_OPERATE_INCOME",
+    "PARENT_NETPROFIT",
+    "WEIGHTAVG_ROE",
+    "YSTZ",
+    "SJLTZ",
+    "YSHZ",
+    "SJLHZ",
+    "BPS",
+    "MGJYXJJE",
+    "XSMLL",
+    "ZXGXL",
 }
 DATE_COLS = {"REPORTDATE", "NOTICE_DATE", "UPDATE_DATE"}
 
@@ -121,7 +151,7 @@ def fetch_page(report_date: str, page: int, retries: int = 3) -> tuple[list[dict
             if not data.get("success") or not data.get("result"):
                 raise RuntimeError(f"api error: {data.get('message', data)}")
             return data["result"].get("data", []), int(data["result"].get("pages", 0))
-        except Exception as exc:  # noqa: BLE001 - 网络重试
+        except Exception as exc:
             last = exc
             if attempt < retries - 1:
                 time.sleep(1.5 * (attempt + 1))
@@ -155,24 +185,40 @@ def ingest(con: sqlite3.Connection, report_date: str, delay: float) -> tuple[int
         code = str(raw.get("SECURITY_CODE") or "").zfill(6)
         if len(code) != 6 or not code.isdigit():
             continue
-        recs.append((
-            code,
-            raw.get("SECURITY_NAME_ABBR"),
-            raw.get("SECURITY_TYPE"),
-            norm_date(raw.get("REPORTDATE")),
-            norm_date(raw.get("NOTICE_DATE")),
-            str(raw.get("EITIME") or ""),
-            norm_date(raw.get("UPDATE_DATE")),
-            raw.get("DATATYPE"),
-            raw.get("QDATE"),
-            *[float(raw[k]) if raw.get(k) is not None else None
-              for k in ("BASIC_EPS", "DEDUCT_BASIC_EPS", "TOTAL_OPERATE_INCOME",
-                        "PARENT_NETPROFIT", "WEIGHTAVG_ROE", "YSTZ", "SJLTZ",
-                        "YSHZ", "SJLHZ", "BPS", "MGJYXJJE", "XSMLL", "ZXGXL")],
-            raw.get("ASSIGNDSCRPT"),
-            raw.get("ORG_CODE"),
-            "eastmoney:RPT_LICO_FN_CPD",
-        ))
+        recs.append(
+            (
+                code,
+                raw.get("SECURITY_NAME_ABBR"),
+                raw.get("SECURITY_TYPE"),
+                norm_date(raw.get("REPORTDATE")),
+                norm_date(raw.get("NOTICE_DATE")),
+                str(raw.get("EITIME") or ""),
+                norm_date(raw.get("UPDATE_DATE")),
+                raw.get("DATATYPE"),
+                raw.get("QDATE"),
+                *[
+                    float(raw[k]) if raw.get(k) is not None else None
+                    for k in (
+                        "BASIC_EPS",
+                        "DEDUCT_BASIC_EPS",
+                        "TOTAL_OPERATE_INCOME",
+                        "PARENT_NETPROFIT",
+                        "WEIGHTAVG_ROE",
+                        "YSTZ",
+                        "SJLTZ",
+                        "YSHZ",
+                        "SJLHZ",
+                        "BPS",
+                        "MGJYXJJE",
+                        "XSMLL",
+                        "ZXGXL",
+                    )
+                ],
+                raw.get("ASSIGNDSCRPT"),
+                raw.get("ORG_CODE"),
+                "eastmoney:RPT_LICO_FN_CPD",
+            )
+        )
     with con:
         con.executemany(INSERT, recs)
         con.execute(
@@ -194,8 +240,11 @@ def main() -> int:
 
     here = Path(__file__).resolve().parent
     db_path = args.db or here.parent / "data" / "stock_financial_pit.db"
-    dates = ([x.strip() for x in args.report_dates.split(",") if x.strip()]
-             if args.report_dates else report_dates(args.start, args.end))
+    dates = (
+        [x.strip() for x in args.report_dates.split(",") if x.strip()]
+        if args.report_dates
+        else report_dates(args.start, args.end)
+    )
     # 未来报告期尚无数据（如当前 11 月时请求 12-31 年报），直接跳过
     today = date.today().isoformat()
     dates = [d for d in dates if d <= today]
@@ -208,17 +257,14 @@ def main() -> int:
     for i, d in enumerate(todo, 1):
         try:
             n, pages = ingest(con, d, args.delay)
-            print(f"  [{i}/{len(todo)}] {d}: {n:,} rows / {pages} pages "
-                  f"({time.time() - t0:.0f}s)", flush=True)
-        except Exception as exc:  # noqa: BLE001
+            print(f"  [{i}/{len(todo)}] {d}: {n:,} rows / {pages} pages ({time.time() - t0:.0f}s)", flush=True)
+        except Exception as exc:
             print(f"  [{i}/{len(todo)}] {d}: FAILED {exc}", flush=True)
             return 1
     n, codes, dmin, dmax = con.execute(
-        "select count(*),count(distinct code),min(report_date),max(report_date) "
-        "from financial_pit"
+        "select count(*),count(distinct code),min(report_date),max(report_date) from financial_pit"
     ).fetchone()
-    print(f"DONE rows={n:,} codes={codes:,} report={dmin}..{dmax} "
-          f"({time.time() - t0:.0f}s)", flush=True)
+    print(f"DONE rows={n:,} codes={codes:,} report={dmin}..{dmax} ({time.time() - t0:.0f}s)", flush=True)
     con.close()
     return 0
 

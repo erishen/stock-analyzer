@@ -28,6 +28,9 @@ output/exports/*.json
 output/backfill_5y_state.json
 output/bj_codes.txt
 
+# ML 对照实验的样本缓存(数百 MB, 不入库)
+output/cache/
+
 # Keep output directories
 !output/.gitkeep
 !output/charts/.gitkeep

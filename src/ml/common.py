@@ -189,6 +189,9 @@ def daily_rankic(frame: pd.DataFrame, pred: str = "pred", fwd: str = "fwd") -> p
     """按日计算 Spearman(pred, fwd) —— 双重 rank 后 Pearson 相关。"""
 
     def _ic(g: pd.DataFrame) -> float:
+        # 必须先丢掉空值: 组内只要有一个 NaN, np.corrcoef 就整体返回 NaN,
+        # 会让"某天有几只新股还没算出流动性暴露"直接吃掉当天的 IC。
+        g = g[[pred, fwd]].dropna()
         if len(g) < 30:
             return np.nan
         pr = g[pred].rank()

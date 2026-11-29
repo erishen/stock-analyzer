@@ -101,8 +101,7 @@ def calculate_equal_weight_benchmark(
     # 一次性成本: 建仓买入 + 期末卖出
     gross = 100000.0 * (1.0 - cost_rate)
     equity_curve = [
-        {"date": idx.strftime("%Y-%m-%d"), "equity": round(float(v) * gross, 2)}
-        for idx, v in index_level.items()
+        {"date": idx.strftime("%Y-%m-%d"), "equity": round(float(v) * gross, 2)} for idx, v in index_level.items()
     ]
     return equity_curve
 

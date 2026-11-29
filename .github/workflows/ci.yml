@@ -27,7 +27,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: uv sync --extra dev --extra web
+        run: uv sync --extra dev --extra web --extra ml
 
       - name: Run lint
         run: uv run ruff check .
@@ -69,3 +69,30 @@ jobs:
         with:
           name: dist
           path: dist/
+
+  docker:
+    # 单仓库克隆能否构建出可运行的镜像 —— 这是外部读者第一步会做的事,
+    # 只构建不推送, 用来防止 Dockerfile.standalone 再次腐化。
+    runs-on: ubuntu-latest
+    needs: test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build standalone image
+        run: docker build -f Dockerfile.standalone -t stock-analyzer:ci .
+
+      - name: Smoke test container
+        run: |
+          docker run -d --name sa-ci -p 127.0.0.1:18001:8001 stock-analyzer:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18001/api/enabled > /tmp/enabled.json; then break; fi
+            sleep 3
+          done
+          cat /tmp/enabled.json
+          curl -fsS http://127.0.0.1:18001/api/methodology > /tmp/methodology.json
+          python3 -c "import json;d=json.load(open('/tmp/methodology.json'));assert d['success'],d;print('sections:',len(d['sections']))"
+
+      - name: Dump container logs on failure
+        if: failure()
+        run: docker logs sa-ci || true

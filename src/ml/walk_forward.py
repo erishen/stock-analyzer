@@ -163,12 +163,8 @@ def walk_forward(
     for i, p in enumerate(periods):
         if progress:
             progress("train", i, len(periods))
-        train = df[
-            (df["date"] >= p["train_start"]) & (df["date"] <= p["train_end"]) & df["target"].notna()
-        ]
-        valid = df[
-            (df["date"] >= p["valid_start"]) & (df["date"] <= p["valid_end"]) & df["target"].notna()
-        ]
+        train = df[(df["date"] >= p["train_start"]) & (df["date"] <= p["train_end"]) & df["target"].notna()]
+        valid = df[(df["date"] >= p["valid_start"]) & (df["date"] <= p["valid_end"]) & df["target"].notna()]
         signal = df[(df["date"] == p["signal_day"]) & df["fwd"].notna()].copy()
         if len(train) < config.min_train_rows or valid.empty or len(signal) < 30:
             if signal.empty:

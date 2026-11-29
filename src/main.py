@@ -1001,8 +1001,7 @@ def run_universe(args):
     if not getattr(args, "no_rebuild", False):
         info = rebuild_lifecycle(db_path)
         logger.info(
-            f"  code_lifecycle: {info['codes']:,} 只 / {info['rows']:,} 行 / "
-            f"{info['first_day']}~{info['last_day']}"
+            f"  code_lifecycle: {info['codes']:,} 只 / {info['rows']:,} 行 / {info['first_day']}~{info['last_day']}"
         )
 
     report = survivorship_report(args.start, args.end, db_path)
@@ -1525,6 +1524,12 @@ def main():
     ml_gbm_parser.add_argument("--train-end", type=str, help="训练集截止日 (默认 2023-11-30)")
     ml_gbm_parser.add_argument("--valid-end", type=str, help="验证集截止日 (默认 2024-11-30)")
     ml_gbm_parser.add_argument("--test-start", type=str, help="测试集起始日 (默认 2025-01-01)")
+    ml_gbm_parser.add_argument(
+        "--neutralize",
+        choices=["none", "feature", "pred", "both"],
+        default="none",
+        help="流动性暴露中性化: feature=特征级(桶内重排名), pred=预测级(截面残差), both=两者都用",
+    )
     ml_gbm_parser.add_argument("--num-threads", type=int, default=4, help="LightGBM 线程数")
     ml_gbm_parser.add_argument("--output", type=str, help="输出文件路径(JSON)")
 

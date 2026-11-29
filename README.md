@@ -2,6 +2,8 @@
 
 [![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![CI](https://github.com/erishen/stock-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/erishen/stock-analyzer/actions/workflows/ci.yml)
+[![Docker](https://img.shields.io/badge/docker-standalone-2496ED?logo=docker&logoColor=white)](Dockerfile.standalone)
 
 [中文文档](README.zh.md)
 
@@ -172,7 +174,7 @@ stock-analyzer/
 └── README.md
 ```
 
-Database schema (table structures) is documented in [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md); the database files are not distributed with the repo. ML model methodology is in [docs/ML_MODELS.md](docs/ML_MODELS.md).
+Database schema (table structures) is documented in [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md); the database files are not distributed with the repo. ML model methodology is in [docs/ML_MODELS.md](docs/ML_MODELS.md). What we tried and **failed to confirm** is recorded in [docs/negative-results.md](docs/negative-results.md).
 
 ## CLI / Make Commands
 
