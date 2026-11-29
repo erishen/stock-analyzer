@@ -104,7 +104,6 @@ async def get_stats():
             return JSONResponse(content=StatsResponse(success=False, error=_api._safe_error(e)).to_dict())
 
 
-
 @router.get("/api/sector")
 async def get_sector(http_request: Request, refresh: bool = False):
     """获取行业轮动 (结果带缓存, 数据更新后失效; 可传 refresh=true 强刷)"""
@@ -364,7 +363,6 @@ MARKET_FILTERS: dict[str, set[str]] = {
 }
 
 
-
 @router.get("/api/stocks")
 async def get_stocks(
     page: int = 1,
@@ -619,4 +617,3 @@ async def get_stock_detail(code: str, limit: int = 120, days: int = 250):
         )
     except Exception as e:
         return JSONResponse(content=StockDetailResponse(success=False, code=code, error=_api._safe_error(e)).to_dict())
-
