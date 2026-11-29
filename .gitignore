@@ -65,6 +65,10 @@ data/asset_snapshot.db
 # 财报 PIT 库由 scripts/build_financial_pit.py 从源端重建（~156 MB 派生产物）
 data/stock_financial_pit.db
 data/stock_event_pit.db
+# 北向 PIT 库由 scripts/build_northbound_pit.py 从源端重建（~20 MB 派生产物）
+data/stock_northbound_pit.db
+# 交易日历由 research/data/panel_10y.pkl 导出，供北向 PIT 对齐使用
+data/trade_calendar.csv
 
 # Anything else under data/ that local tooling derives: DB backups (gb-scale),
 # ad-hoc .bak snapshots, etc. Ignore the whole dir except the few tracked seeds.
