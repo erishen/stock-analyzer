@@ -3,7 +3,6 @@ FastAPI Application for Stock Analyzer.
 FastAPI 应用
 """
 
-import asyncio
 import logging
 import os
 import re
@@ -19,26 +18,19 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from config import get_stock_analysis_db_path, get_stock_klines_db_path
+from config import get_stock_analysis_db_path
 
-from . import notify_hook
 from .schemas import (
-    AgentChatRequest,
     BacktestRequest,
     BacktestResponse,
-    LLMSettingsRequest,
     MarketHistoryResponse,
     MarketTimingResponse,
     OptimizeRequest,
     OptimizeResponse,
-    PaperAddRequest,
-    PaperAutoRequest,
-    PaperClearRequest,
-    PaperCloseRequest,
     PortfolioRequest,
     PortfolioResponse,
     ScanRequest,
@@ -82,7 +74,6 @@ from .api_cache import init_cache, run_cached
 init_cache(db_path)
 
 # 模拟仓 (懒初始化, 存储于 data/paper_portfolio.json)
-from .paper_trading import get_paper
 
 
 @asynccontextmanager
@@ -310,212 +301,6 @@ async def get_stats():
 
         except Exception as e:
             return JSONResponse(content=StatsResponse(success=False, error=_safe_error(e)).to_dict())
-
-
-@app.get("/api/paper")
-async def paper_status():
-    """获取模拟仓持仓与实时诊断"""
-    if not db_path.exists():
-        return JSONResponse(content={"success": False, "message": "分析数据库不存在"})
-    pf = get_paper(db_path)
-    return JSONResponse(content=pf.get_diagnosis())
-
-
-def _paper_write_guard() -> None:
-    """模拟仓写接口护栏: PAPER_WRITE_DISABLED=1 时禁掉建仓/平仓/清仓/自动交易。
-
-    用于公网 demo (render.yaml): 合成库 + 免费实例, 禁写防止被第三方刷算力。
-    本地/私有部署不设该变量, 行为不变。读接口 /api/paper 不受影响。
-    """
-    if os.environ.get("PAPER_WRITE_DISABLED", "").strip() == "1":
-        raise HTTPException(
-            status_code=403,
-            detail="模拟仓写接口已在演示环境禁用 (PAPER_WRITE_DISABLED=1)",
-        )
-
-
-@app.post("/api/paper/position")
-async def paper_add_position(req: PaperAddRequest):
-    """模拟建仓 (消耗现金余额, 计入佣金)"""
-    _paper_write_guard()
-    pf = get_paper(db_path)
-    return JSONResponse(
-        content=pf.add_position(
-            req.code,
-            req.buy_price,
-            req.shares,
-            req.buy_date,
-            req.stop_loss,
-            req.take_profit,
-            deduct_cash=True,
-        )
-    )
-
-
-@app.post("/api/paper/close")
-async def paper_close_position(req: PaperCloseRequest):
-    """模拟卖出"""
-    _paper_write_guard()
-    pf = get_paper(db_path)
-    return JSONResponse(content=pf.close_position(req.code, req.sell_price, req.sell_date, req.shares))
-
-
-def _notify_clear(result: dict) -> None:
-    """把一键清仓结果渲染成 Markdown 推到钉钉群 (尽力而为, 失败只记日志)。"""
-    try:
-        if not notify_hook.configured():
-            return
-        details = result.get("details") or []
-        skipped = result.get("skipped") or []
-        date = datetime.now().strftime("%Y-%m-%d")
-        lines = [f"**🧹 模拟仓一键清仓 {date}**", ""]
-        if details:
-            lines.append(f"**卖出 {len(details)} 只**")
-            for d in details:
-                lines.append(
-                    f"- {d.get('name', '')} {d.get('code', '')} @ {d.get('sell_price', '')}"
-                    f" → 回款 {float(d.get('proceeds') or 0):,.2f}"
-                )
-        if skipped:
-            lines.append("")
-            lines.append(f"**⚠️ 跳过 {len(skipped)} 只（无最新行情/停牌）**")
-            for s in skipped:
-                lines.append(f"- {s.get('name', '')} {s.get('code', '')} · {s.get('reason', '')}")
-        lines.append("")
-        lines.append(f"合计回款 {float(result.get('total_proceeds') or 0):,.2f} | {result.get('message', '')}")
-        ok, msg = notify_hook.send_markdown("\n".join(lines), title="模拟仓一键清仓")
-        if not ok:
-            logger.warning("钉钉推送失败: %s", msg)
-    except Exception as e:
-        logger.warning("钉钉推送异常: %s", e)
-
-
-@app.post("/api/paper/clear")
-async def paper_clear_all(req: PaperClearRequest):
-    """一键清仓: 按最新收盘价卖出全部持仓, 并撤销待成交订单"""
-    _paper_write_guard()
-    pf = get_paper(db_path)
-    result = pf.close_all(req.sell_date)
-    # 可选: 推送到钉钉群 (无 data_tools/webhook 时静默跳过, 不影响返回)
-    if result.get("success") and (result.get("closed_count") or 0) > 0:
-        await asyncio.to_thread(_notify_clear, result)
-    return JSONResponse(content=result)
-
-
-@app.post("/api/paper/auto")
-async def paper_auto_run(req: PaperAutoRequest):
-    """策略驱动的模拟仓自动交易: 生成信号 -> 次日开盘成交 -> 止损/止盈/到期卖出"""
-    _paper_write_guard()
-    if not db_path.exists():
-        return JSONResponse(content={"success": False, "error": "数据库不存在"})
-    try:
-        from .paper_auto_trader import AutoTraderConfig, PaperAutoTrader
-
-        cfg = AutoTraderConfig(
-            strategy_type=req.strategy,
-            max_positions=req.max_positions,
-            position_pct=req.position_pct,
-            initial_capital=req.initial_capital,
-        )
-        trader = PaperAutoTrader(db_path, DATA_DIR / "paper_portfolio.json", cfg)
-        if req.reset:
-            trader.reset(cfg.initial_capital)
-        result = await asyncio.to_thread(trader.run, req.date, req.dry_run)
-        return JSONResponse(content=result)
-    except Exception as e:  # pragma: no cover
-        logger.exception("模拟仓自动交易失败")
-        return JSONResponse(content={"success": False, "error": str(e)})
-
-
-@app.post("/api/agent/chat")
-async def agent_chat(req: AgentChatRequest, _: None = Depends(_chat_auth_required)):
-    """Agent 对话: 自然语言 -> 只读 SQL 查库 -> 中文作答 + 可选图表
-
-    两阶段 Text2SQL 方法(生成 + 自纠错, 见 src/agent/pipeline.py); 问及持仓时自动注入模拟仓快照作为上下文。
-    本机访问免鉴权; 非本机访问需 Authorization: Bearer WEB_CHAT_TOKEN。
-    """
-    if not db_path.exists():
-        return JSONResponse(content={"success": False, "message": "分析数据库不存在"})
-
-    messages = req.messages or []
-    if not messages or not messages[-1].get("content", "").strip():
-        return JSONResponse(content={"success": False, "message": "问题不能为空"})
-
-    try:
-        from agent import pipeline as agent_pipeline
-        from agent import portfolio as agent_portfolio
-    except Exception as e:  # pragma: no cover
-        logger.error("导入 agent 失败: %s", e)
-        return JSONResponse(content={"success": False, "message": f"Agent 模块不可用: {e}"})
-
-    question = (messages[-1].get("content") or "").strip()
-    history = [{"role": m.get("role", "user"), "content": (m.get("content") or "")} for m in messages[:-1]]
-
-    # 问及持仓/买卖时, 注入模拟仓快照帮助模型作答
-    context = ""
-    if any(k in question for k in ("持仓", "我的股票", "我买的", "减仓", "模拟", "止盈", "止损")):
-        try:
-            context = agent_portfolio.build_paper_context(db_path)
-        except Exception as e:
-            logger.warning("加载持仓上下文失败: %s", e)
-
-    result = agent_pipeline.run_question(db_path, str(PROJECT_ROOT), question, history, context)
-    status = 200 if result.get("success") else 500
-    return JSONResponse(content=result, status_code=status)
-
-
-@app.get("/api/agent/settings", dependencies=[Depends(_require_settings_local)])
-async def agent_settings():
-    """读取当前 LLM 配置(供设置 Tab 展示)。api_key 脱敏返回。"""
-    try:
-        from agent import llm as agent_llm
-
-        cfg = agent_llm.get_llm_config()
-    except Exception as e:  # pragma: no cover
-        return JSONResponse(content={"success": False, "message": f"读取配置失败: {e}"}, status_code=500)
-    mask = cfg.get("api_key") or ""
-    masked = (mask[:4] + "****" + mask[-4:]) if len(mask) > 8 else ("****" if mask else "")
-    return JSONResponse(
-        content={
-            "success": True,
-            "base_url": cfg.get("base_url", ""),
-            "model": cfg.get("model", ""),
-            "configured_api_key": bool(mask),
-            "api_key_masked": masked,
-        }
-    )
-
-
-@app.post("/api/agent/settings", dependencies=[Depends(_require_settings_local)])
-async def agent_settings_save(req: LLMSettingsRequest):
-    """保存运行时 LLM 配置覆盖。空字段表示该项沿用 .env 默认。"""
-    try:
-        from agent import llm as agent_llm
-
-        base = agent_llm.get_llm_config()
-        merged = {
-            "base_url": (req.base_url or "").strip() or base["base_url"],
-            "api_key": (req.api_key or "").strip() or base["api_key"],
-            "model": (req.model or "").strip() or base["model"],
-        }
-        if not merged["api_key"]:
-            return JSONResponse(content={"success": False, "message": "API Key 不能为空"})
-        agent_llm.save_override(merged)
-    except Exception as e:  # pragma: no cover
-        return JSONResponse(content={"success": False, "message": f"保存失败: {e}"}, status_code=500)
-    return JSONResponse(content={"success": True, "message": "已保存, 下次问答生效"})
-
-
-@app.post("/api/agent/settings/reset", dependencies=[Depends(_require_settings_local)])
-async def agent_settings_reset():
-    """清除运行时覆盖, 恢复使用 .env 配置。"""
-    try:
-        from agent import llm as agent_llm
-
-        agent_llm.clear_override()
-    except Exception as e:  # pragma: no cover
-        return JSONResponse(content={"success": False, "message": f"重置失败: {e}"}, status_code=500)
-    return JSONResponse(content={"success": True, "message": "已恢复 .env 默认配置"})
 
 
 @app.post("/api/scan")
@@ -1693,271 +1478,16 @@ async def get_stock_detail(code: str, limit: int = 120, days: int = 250):
         return JSONResponse(content=StockDetailResponse(success=False, code=code, error=_safe_error(e)).to_dict())
 
 
-# ===================== ML 模型接口 (需 uv sync --extra ml) =====================
+# 路由装配: 各业务域 router 统一挂载 (导入放文件末尾, 保证 api 内部工具/全局状态已定义)
+from .routers import agent as _agent_router
+from .routers import data as _data_router
+from .routers import ml as _ml_router
+from .routers import paper as _paper_router
 
-
-def _ml_error(exc: Exception) -> JSONResponse:
-    logger.warning("ML 接口失败: %s", exc)
-    return JSONResponse(content={"success": False, "error": _safe_error(exc)}, status_code=500)
-
-
-@app.get("/api/data-health")
-async def data_health(date: str | None = None):
-    """日级数据体检 (成交额缺失/涨跌分布/量能/OHLC 一致性)。"""
-    try:
-        from data.quality import daily_health as _daily_health
-
-        health = _daily_health(get_stock_klines_db_path(), date=date)
-        return JSONResponse(content={"success": True, "health": health.to_dict()})
-    except Exception as e:
-        return JSONResponse(content={"success": False, "error": _safe_error(e)}, status_code=500)
-
-
-@app.get("/api/ml/status")
-async def ml_status():
-    """ML 依赖可用性 (供前端决定是否渲染计算按钮)。"""
-    from ml.common import require_ml
-
-    available = {}
-    for name in ("lightgbm", "sklearn", "arch"):
-        try:
-            require_ml(name)
-            available[name] = True
-        except Exception:
-            available[name] = False
-    return JSONResponse(content={"success": True, "available": available})
-
-
-@app.get("/api/ml/anomaly")
-async def ml_anomaly(http_request: Request, refresh: bool = False):
-    """Isolation Forest 异常检测 (最新交易日全市场, 结果缓存)。"""
-    _demo_protect(http_request, "ml_anomaly", refresh)
-    if not db_path.exists():
-        return JSONResponse(content={"success": False, "error": "数据库不存在"})
-    try:
-        from ml import compute_anomaly_report
-
-        def _compute():
-            return compute_anomaly_report(db_path=db_path, top_n=20)
-
-        data = run_cached("ml_anomaly", {}, _compute, force_refresh=refresh)
-        return JSONResponse(content=data)
-    except Exception as e:
-        return _ml_error(e)
-
-
-@app.get("/api/ml/cluster")
-async def ml_cluster(http_request: Request, k: int = 6, refresh: bool = False):
-    """K-Means 聚类 (最新交易日全市场, 结果缓存)。"""
-    _demo_protect(http_request, "ml_cluster", refresh)
-    if not db_path.exists():
-        return JSONResponse(content={"success": False, "error": "数据库不存在"})
-    try:
-        from ml import compute_cluster_report
-
-        k = max(2, min(15, int(k)))
-
-        def _compute():
-            return compute_cluster_report(k=k, db_path=db_path)
-
-        data = run_cached("ml_cluster", {"k": k}, _compute, force_refresh=refresh)
-        return JSONResponse(content=data)
-    except Exception as e:
-        return _ml_error(e)
-
-
-@app.get("/api/ml/garch")
-async def ml_garch(code: str, window: int = 300, horizon: int = 5, dist: str = "normal"):
-    """GARCH(1,1) 单股波动率 (含条件波动率序列, 供前端画图)。"""
-    if not db_path.exists():
-        return JSONResponse(content={"success": False, "error": "数据库不存在"})
-    if dist not in ("normal", "t", "skewt"):
-        dist = "normal"
-    try:
-        from ml import compute_garch_report
-
-        data = compute_garch_report(
-            code,
-            window=max(60, min(3000, int(window))),
-            horizon=max(1, min(30, int(horizon))),
-            dist=dist,
-            db_path=db_path,
-            with_series=True,
-        )
-        return JSONResponse(content=data)
-    except Exception as e:
-        return _ml_error(e)
-
-
-@app.get("/api/ml/gbm")
-async def ml_gbm():
-    """读取最近的 ml-gbm 训练报告 (若有)。
-
-    完整训练需数分钟, 不适合在线请求; 该接口只读最近一次 make ml-gbm 落盘的报告。
-    """
-    reports_dir = PROJECT_ROOT / "output" / "reports"
-    if not reports_dir.exists():
-        return JSONResponse(content={"success": False, "error": "无训练报告 (请先运行 make ml-gbm)"})
-    files = sorted(reports_dir.glob("ml_gbm*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-    if not files:
-        return JSONResponse(content={"success": False, "error": "无训练报告 (请先运行 make ml-gbm)"})
-    import json as _json
-
-    data = _json.loads(files[0].read_text(encoding="utf-8"))
-    return JSONResponse(content={"success": True, "report": data, "file": files[0].name})
-
-
-@app.get("/api/methodology")
-async def methodology():
-    """方法论/算法说明 (静态内容, 含各算法的近似口径与未建模项)。"""
-    from .methodology import get_methodology
-
-    return JSONResponse(content=get_methodology())
-
-
-@app.get("/api/universe/survivorship")
-async def universe_survivorship(start: str | None = None, end: str | None = None):
-    """幸存者偏差口径: 窗口内新上市/中途停止更新/两端可交易标的数量。
-
-    数据来自 ``code_lifecycle`` 窄表 (``make universe`` 重建), 不扫行情全表。
-    """
-    from data.universe import survivorship_report
-
-    report = survivorship_report(start, end, DATA_DIR / "stock_klines.db")
-    if not report.get("ok"):
-        return JSONResponse(content={"success": False, "error": report.get("error")})
-    return JSONResponse(content={"success": True, "report": report})
-
-
-@app.get("/api/universe/asof")
-async def universe_asof(date: str | None = None):
-    """某交易日真实存在的标的 (first_date <= date <= last_date)。"""
-    from data.universe import has_lifecycle, universe_as_of
-
-    db_path = DATA_DIR / "stock_klines.db"
-    if not has_lifecycle(db_path):
-        return JSONResponse(content={"success": False, "error": "缺少 code_lifecycle 表 (请先运行 make universe)"})
-    with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True) as conn:
-        target = date or conn.execute("SELECT MAX(last_date) FROM code_lifecycle").fetchone()[0]
-    codes = universe_as_of(target, db_path)
-    return JSONResponse(content={"success": True, "date": target, "count": len(codes), "codes": codes})
-
-
-@app.get("/api/ml/walkforward")
-async def ml_walkforward():
-    """读取最近的 ml-walk-forward 报告 (若有)。
-
-    滚动重训 = N 次 GBDT 训练, 分钟级且吃内存, 不适合在线请求;
-    与 /api/ml/gbm 一致: 训练走 `make ml-walkforward`, 这里只读最近一次落盘报告。
-    """
-    reports_dir = PROJECT_ROOT / "output" / "reports"
-    files = (
-        sorted(reports_dir.glob("ml_walkforward*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-        if reports_dir.exists()
-        else []
-    )
-    if not files:
-        return JSONResponse(content={"success": False, "error": "无滚动验证报告 (请先运行 make ml-walkforward)"})
-    import json as _json
-
-    data = _json.loads(files[0].read_text(encoding="utf-8"))
-    return JSONResponse(content={"success": True, "report": data, "file": files[0].name})
-
-
-# ---- LightGBM 训练任务 (转发宿主执行 + 阶段进度) ----
-# 容器内 FUSE 只读挂载读 4.4GB 分析库 + 8G 内存限制, 全量训练会卡死/被重启;
-# 宿主内存/CPU 充裕且可跑, 故训练转发宿主 web_trigger_server (STOCK_UPDATE_HOST:19090)
-# 执行, 容器只透传状态。复用 /update 的既有"容器按钮 -> 宿主执行"架构。
-_ML_HOST = os.environ.get("STOCK_UPDATE_HOST", "http://host.docker.internal:19090").rstrip("/")
-
-
-def _host_call(method: str, path: str, payload: dict | None = None, timeout: float = 30.0):
-    """调宿主 web_trigger_server, 返回 (ok, body_dict)。"""
-    import urllib.request
-
-    url = f"{_ML_HOST}{path}"
-    data = None
-    headers = {}
-    if payload is not None:
-        import json as _json
-
-        data = _json.dumps(payload).encode("utf-8")
-        headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return True, resp.read().decode("utf-8")
-    except Exception as e:
-        return False, str(e)
-
-
-@app.post("/api/ml/gbm/train")
-def submit_ml_gbm_train(http_request: Request, payload: dict | None = None):
-    """提交 LightGBM 排名模型训练任务 (转发宿主异步执行, 返回状态)。
-
-    Body (可选): {start_year?, end_year?} 训练窗口。默认 2020~2026 全量;
-    容器内 FUSE 读库慢, 建议用小窗口 (如 2022 起)。
-    """
-    _demo_protect(http_request, "gbm_train")
-    try:
-        from ml.common import require_ml
-
-        require_ml("lightgbm")
-    except Exception as e:
-        return JSONResponse(content={"success": False, "error": str(e)}, status_code=500)
-
-    payload = payload or {}
-    try:
-        start_year = int(payload.get("start_year", 2020) or 2020)
-        end_year = int(payload.get("end_year", 2027) or 2027)
-    except (TypeError, ValueError):
-        return JSONResponse(content={"success": False, "error": "年份参数非法"})
-    if end_year <= start_year or end_year - start_year > 10:
-        return JSONResponse(
-            content={"success": False, "error": f"训练窗口不合法: {start_year}~{end_year} (需 1~10 年)"}
-        )
-
-    ok, body = _host_call("POST", "/ml-gbm", payload, timeout=15)
-    if not ok:
-        return JSONResponse(
-            content={"success": False, "error": f"宿主训练服务不可用 ({_ML_HOST}): {body}"}, status_code=502
-        )
-    try:
-        import json as _json
-
-        data = _json.loads(body)
-    except Exception:
-        data = {"success": False, "error": f"宿主响应解析失败: {body[:200]}"}
-    if not data.get("success"):
-        return JSONResponse(content=data)
-    # 统一返回结构: task_id 占位 (宿主单实例), 前端轮询同 task_id
-    return JSONResponse(
-        content={"success": True, "task_id": "host", "status": "running", "stage": data.get("stage", "排队中...")}
-    )
-
-
-@app.get("/api/ml/gbm/train/status/{task_id}")
-def ml_gbm_train_status(task_id: str):
-    """查询 LightGBM 训练任务状态 (透传宿主 /ml-gbm/status)。"""
-    ok, body = _host_call("GET", "/ml-gbm/status", timeout=15)
-    if not ok:
-        return JSONResponse(
-            content={"success": False, "error": f"宿主训练服务不可用 ({_ML_HOST}): {body}"}, status_code=502
-        )
-    try:
-        import json as _json
-
-        data = _json.loads(body)
-    except Exception:
-        data = {"success": False, "error": f"宿主响应解析失败: {body[:200]}"}
-    data["task_id"] = task_id
-    data["success"] = True
-    # 宿主状态字段对齐前端期望: running/done/error
-    if data.get("status") == "success":
-        data["status"] = "done"
-    elif data.get("status") == "idle":
-        data["status"] = "idle"
-    return JSONResponse(content=data)
+app.include_router(_paper_router.router)
+app.include_router(_agent_router.router)
+app.include_router(_data_router.router)
+app.include_router(_ml_router.router)
 
 
 def get_default_html() -> str:

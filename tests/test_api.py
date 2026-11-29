@@ -324,7 +324,7 @@ class TestMLAPI:
 
     def test_gbm_train_submit_and_status(self, client):
         """提交训练任务 (转发宿主) 返回 task_id, 状态接口透传宿主。"""
-        from src.web import api
+        from src.web.routers import ml as ml_mod
 
         calls = {}
 
@@ -336,8 +336,8 @@ class TestMLAPI:
                 return True, '{"status":"success","stage":"done","result":{"rankic":{"mean_ic":0.1}}}'
             return True, "{}"
 
-        original = api._host_call
-        api._host_call = fake_host_call
+        original = ml_mod._host_call
+        ml_mod._host_call = fake_host_call
         try:
             resp = client.post("/api/ml/gbm/train", json={"start_year": 2024, "end_year": 2026})
             assert resp.status_code == 200
@@ -352,7 +352,7 @@ class TestMLAPI:
             assert s.json()["status"] == "done"
             assert s.json()["result"]["rankic"]["mean_ic"] == 0.1
         finally:
-            api._host_call = original
+            ml_mod._host_call = original
 
     def test_gbm_train_bad_window(self, client):
         """非法训练窗口在容器侧即拒绝 (不依赖宿主)。"""

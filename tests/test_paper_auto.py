@@ -311,6 +311,7 @@ class TestPaperAutoEndpoint:
         from starlette.testclient import TestClient
 
         import web.api as api_mod
+        from web.routers import paper as paper_routes
 
         db, store, dates = env
         # 预置一只持仓
@@ -320,7 +321,7 @@ class TestPaperAutoEndpoint:
 
         with patch.object(api_mod, "db_path", db), patch.object(api_mod, "DATA_DIR", tmp_path):
             # 让 get_paper 用临时 store
-            with patch.object(api_mod, "get_paper", lambda _db: PaperPortfolio(db, store)):
+            with patch.object(paper_routes, "get_paper", lambda _db: PaperPortfolio(db, store)):
                 client = TestClient(api_mod.app)
                 resp = client.post("/api/paper/clear", json={"sell_date": dates[-1]})
 
@@ -334,6 +335,7 @@ class TestPaperAutoEndpoint:
         from starlette.testclient import TestClient
 
         import web.api as api_mod
+        from web.routers import paper as paper_routes
 
         db, store, dates = env
         pf0 = PaperPortfolio(db, store)
@@ -353,8 +355,8 @@ class TestPaperAutoEndpoint:
 
         fake = _FakeNotify()
         with patch.object(api_mod, "db_path", db), patch.object(api_mod, "DATA_DIR", tmp_path):
-            with patch.object(api_mod, "get_paper", lambda _db: PaperPortfolio(db, store)):
-                with patch.object(api_mod, "notify_hook", fake):
+            with patch.object(paper_routes, "get_paper", lambda _db: PaperPortfolio(db, store)):
+                with patch.object(paper_routes, "notify_hook", fake):
                     client = TestClient(api_mod.app)
                     resp = client.post("/api/paper/clear", json={"sell_date": dates[-1]})
 
@@ -368,6 +370,7 @@ class TestPaperAutoEndpoint:
         from starlette.testclient import TestClient
 
         import web.api as api_mod
+        from web.routers import paper as paper_routes
 
         db, store, _dates = env
 
@@ -384,8 +387,8 @@ class TestPaperAutoEndpoint:
 
         fake = _FakeNotify()
         with patch.object(api_mod, "db_path", db), patch.object(api_mod, "DATA_DIR", tmp_path):
-            with patch.object(api_mod, "get_paper", lambda _db: PaperPortfolio(db, store)):
-                with patch.object(api_mod, "notify_hook", fake):
+            with patch.object(paper_routes, "get_paper", lambda _db: PaperPortfolio(db, store)):
+                with patch.object(paper_routes, "notify_hook", fake):
                     client = TestClient(api_mod.app)
                     resp = client.post("/api/paper/clear", json={})
 
