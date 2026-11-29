@@ -75,12 +75,14 @@ def main(argv: list[str] | None = None) -> int:
         t0 = time.time()
         updated = 0
         for year in range(2015, 2027):
-            conn.execute(_UPDATE.replace(
-                "AND _lag.prev IS NOT NULL",
-                f"AND stock_klines.date >= '{year}-01-01' "
-                f"AND stock_klines.date <= '{year}-12-31' "
-                "AND _lag.prev IS NOT NULL",
-            ))
+            conn.execute(
+                _UPDATE.replace(
+                    "AND _lag.prev IS NOT NULL",
+                    f"AND stock_klines.date >= '{year}-01-01' "
+                    f"AND stock_klines.date <= '{year}-12-31' "
+                    "AND _lag.prev IS NOT NULL",
+                )
+            )
             chunk = conn.total_changes - updated
             conn.commit()
             if chunk:
