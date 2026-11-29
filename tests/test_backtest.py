@@ -266,3 +266,33 @@ class TestStreamingPanelLoad:
         close = np.asarray(cols["close"])
         assert np.allclose(close, closes)
         assert np.isclose(cols["momentum"][20], close[20] / close[0] - 1.0), "窗口跨年不能截断"
+
+    def test_start_date_bounds_panel_and_aligns_to_year(self, tmp_path):
+        """给了 start_date 只读最近若干年, 且面板按起始年对齐(同一年共用一个 key)。"""
+        import numpy as np
+
+        from src.strategy.backtest import BacktestEngine
+
+        db = tmp_path / "analysis2.db"
+        conn = sqlite3.connect(str(db))
+        conn.execute(
+            "CREATE TABLE stock_analysis (code TEXT, date TEXT, close REAL, volume REAL,"
+            " rsi REAL, boll_upper REAL, boll_lower REAL, ma5 REAL, ma10 REAL, ma20 REAL)"
+        )
+        rows = [("sh600000", f"2024-03-{d:02d}", 10.0 + d, 1e6, 50.0, 12, 8, 10, 10, 10) for d in range(1, 21)]
+        rows += [("sh600000", f"2026-01-{d:02d}", 20.0 + d, 1e6, 50.0, 22, 18, 20, 20, 20) for d in range(1, 21)]
+        conn.executemany("INSERT INTO stock_analysis VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
+        conn.commit()
+        conn.close()
+
+        engine = BacktestEngine(db)
+        engine.connect()
+        try:
+            panel = engine.get_all_stock_data("2026-01-15")
+        finally:
+            engine.close()
+
+        dates = np.asarray(panel["sh600000"]["dates"]).astype("datetime64[D]").astype(str)
+        assert min(dates) >= "2025-01-01", "2024 年的行在起始年之外, 不该被读进面板"
+        assert max(dates) == "2026-01-20"
+        assert engine._panel_floor("2026-03-01") == "2025-01-01"
