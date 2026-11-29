@@ -35,8 +35,9 @@ services:
       - STOCK_ANALYSIS_DB_PATH=/app/apps/stock-analyzer/data/stock_analysis.db
       - STOCK_KLINES_DB_PATH=/app/apps/stock-analyzer/data/stock_klines.db
       - INVESTKIT_DB_PATH=/app/apps/stock-analyzer/data
-      # 启动即后台预热回测面板: 否则 /api/backtest、/api/portfolio 冷调用要整表读 5G 库
-      - WEB_WARM_BACKTEST=1
+      # 默认关闭: 实测容器内存只有 ~3.9G, 预热读几百万行时 API 全被拖住,
+      # 还会被 OOM 杀(137)。需要预热的部署(内存充足)自行改成 1。
+      - WEB_WARM_BACKTEST=0
       # 容器内已随镜像带入 data_tools（仅本地镜像，不随公开仓库分发），
       # 开启后页面「股票」tab 出现「拉取最新数据」按钮（后台增量拉取 + ETL，进度可见）。
       # 数据目录与宿主共享。页面「拉取最新数据」按钮: 点击后转发宿主更新服务

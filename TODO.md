@@ -11,7 +11,7 @@
 - [x] 数据质量闸门 + 日级体检 (2026-11-29: 入库校验 + `data-health` CLI/接口 + 每日任务告警; 见 [docs/DATA_QUALITY.md](docs/DATA_QUALITY.md))
 - [x] ML 面板加载缓存 (2026-11-29: 同库同特征复用 `output/cache/ml_panel_*.pkl.gz`, 实测 39.7s → 1.1s)
 - [x] 依赖锁收敛 (2026-11-29: `uv.lock` 按本仓库 pyproject 单独重生成, requires-python 与 pyproject 一致, CI/Docker 改 `--frozen`)
-- [x] 慢接口冷启动 (2026-11-29: 回测面板启动后台预热 `WEB_WARM_BACKTEST`, 容器 compose 已开; 冷调用原需整表读 5G 库)
+- [x] 慢接口冷启动 (2026-11-29: 面板改按起始年切片加载(少读 3 年) + 进程内缓存; 启动预热 `WEB_WARM_BACKTEST` 已实现但容器默认关闭——本机 VM 仅 ~3.9G, 预热读库时接口被拖住并被 OOM 杀)
 - [x] output/cache 冗余清理 (2026-11-29: 删 672MB 派生样本 + 88MB 中间预测, 缓存 796MB→37MB, `ml_neutral_compare.py` 改用 loader 缓存)
 - [x] 覆盖率下限闸门 (2026-11-29: CI `--cov-fail-under=55`, 当前 59%)
 - [x] 量能单位错位根因 (2026-11-29: 东财源"手"未换算, 与腾讯"股"混口径; 抓取侧已修, 历史修复脚本 `scripts/repair_kline_units.py` 干跑出 4,537,321 行待修)
