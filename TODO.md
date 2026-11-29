@@ -260,6 +260,15 @@
   未建模项。只读接口 `/api/ml/walkforward` 读最近一次报告(训练不与请求抢资源)。
   训练窗口/验证段/embargo 都以**交易日**计, 测试覆盖 embargo 恰好 20 天、验证段落在训练
   窗口内、短窗口跳过而不是崩。
+- [x] **流动性暴露中性化 + 中段分位 (2026-11-29)**: `src/ml/neutral.py`
+  (`add_liquidity_exposure` / `neutralize_features` / `residualize_predictions` / `backtest_decile_band`
+  / `mid_decile_summary`), `ml-gbm --neutralize {none,feature,pred,both}`, 报告新增 `neutral` 段
+  (暴露相关度前后对比 + D3-D7 中段含费 + 分位曲线形状判定)。
+  实测 (2025-01~2026-11, 441 日单一切分): 原始预测与流动性暴露相关 -0.69; 剥离后 RankIC 从 0.1413
+  降到 0.0838~0.0992, 但 Top-10 含费从 +25.9%(跑不过随机 +38.6%) 变为 +40.2%~+70.7%,
+  D3-D7 中段从 +14.0%(≈等权 +13.9%) 升到 +17.1%。结论与限制见
+  [docs/negative-results.md](docs/negative-results.md) 第四轮。
+  **待办**: 把 `pred` 中性化接进 `ml-walkforward` 做滚动重训验证, 单一切分不足以定论。
 - [x] **规则漏斗 + 口径声明**: `/api/scan` 增加 `funnel`(全市场代码 → 有数据可分析 → 每级过滤
   → 实际返回), 源头在 `ScanResult.diagnostics`; 原先数据缺失/异常/过滤过多都只表现为
   "结果变少", 现在能看见哪一级掉了多少。`/api/backtest` 增加 `methodology`(已建模/未建模)

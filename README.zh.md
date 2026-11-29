@@ -2,6 +2,8 @@
 
 [![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![CI](https://github.com/erishen/stock-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/erishen/stock-analyzer/actions/workflows/ci.yml)
+[![Docker](https://img.shields.io/badge/docker-standalone-2496ED?logo=docker&logoColor=white)](Dockerfile.standalone)
 
 [English](README.md)
 
@@ -162,7 +164,7 @@ stock-analyzer/
 └── README.md
 ```
 
-数据库 Schema（表结构）见 [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md)；数据库本体不随仓库分发。ML 模型方法论见 [docs/ML_MODELS.md](docs/ML_MODELS.md)。
+数据库 Schema（表结构）见 [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md)；数据库本体不随仓库分发。ML 模型方法论见 [docs/ML_MODELS.md](docs/ML_MODELS.md)；试过但**未获证实**的方向见 [docs/negative-results.md](docs/negative-results.md)。
 
 ## CLI / Make 命令
 

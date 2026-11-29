@@ -365,7 +365,7 @@ class TestMLAPI:
 
 
 def test_methodology_endpoint_shape(client):
-    """方法论页: 四个分区齐全, 每个算法都带"局限"字段(页面不能只写优点)。"""
+    """方法论页: 分区齐全(含证伪记录), 每个算法都带"局限"字段(页面不能只写优点)。"""
     resp = client.get("/api/methodology")
     assert resp.status_code == 200
     data = resp.json()
@@ -373,7 +373,7 @@ def test_methodology_endpoint_shape(client):
     assert data["updated_at"]
     assert "不是投资建议" in data["disclaimer"]  # 页面必须自带"不是投资建议"声明
     ids = [s["id"] for s in data["sections"]]
-    assert ids == ["scan", "backtest", "ml", "universe"]
+    assert ids == ["scan", "backtest", "ml", "failures", "universe"]
     for section in data["sections"]:
         assert section["title"] and section["summary"]
         assert section["items"], f"{section['id']} 至少要有一条算法说明"

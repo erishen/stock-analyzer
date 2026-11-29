@@ -43,9 +43,7 @@ def rebuild_lifecycle(db_path: str | Path = DEFAULT_KLINES_DB) -> dict:
     """
     conn = _connect(db_path)
     try:
-        first_day, last_day, n_rows = conn.execute(
-            "SELECT MIN(date), MAX(date), COUNT(*) FROM stock_klines"
-        ).fetchone()
+        first_day, last_day, n_rows = conn.execute("SELECT MIN(date), MAX(date), COUNT(*) FROM stock_klines").fetchone()
         conn.execute(f"DROP TABLE IF EXISTS {LIFECYCLE_TABLE}")
         conn.execute(
             f"""

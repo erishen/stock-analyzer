@@ -779,8 +779,19 @@ def run_backtest(request: BacktestRequest, http_request: Request):
             logger.warning(f"基准对比计算失败: {e}")
 
         payload["methodology"] = {
-            "modeled": ["佣金/印花税/最低佣金", "固定比例滑点", "成交额参与率上限", "T+1 禁卖", "涨停不可买/跌停不可卖"],
-            "not_modeled": ["真实盘口与冲击成本", "历史 ST 状态(用当前名称)", "退市路径(按最后收盘价退出)", "停牌日按最后收盘价估值"],
+            "modeled": [
+                "佣金/印花税/最低佣金",
+                "固定比例滑点",
+                "成交额参与率上限",
+                "T+1 禁卖",
+                "涨停不可买/跌停不可卖",
+            ],
+            "not_modeled": [
+                "真实盘口与冲击成本",
+                "历史 ST 状态(用当前名称)",
+                "退市路径(按最后收盘价退出)",
+                "停牌日按最后收盘价估值",
+            ],
             "cost_sensitivity": result.cost_sensitivity,
         }
         return payload
@@ -1801,17 +1812,11 @@ async def universe_asof(date: str | None = None):
 
     db_path = DATA_DIR / "stock_klines.db"
     if not has_lifecycle(db_path):
-        return JSONResponse(
-            content={"success": False, "error": "缺少 code_lifecycle 表 (请先运行 make universe)"}
-        )
+        return JSONResponse(content={"success": False, "error": "缺少 code_lifecycle 表 (请先运行 make universe)"})
     with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True) as conn:
-        target = date or conn.execute(
-            "SELECT MAX(last_date) FROM code_lifecycle"
-        ).fetchone()[0]
+        target = date or conn.execute("SELECT MAX(last_date) FROM code_lifecycle").fetchone()[0]
     codes = universe_as_of(target, db_path)
-    return JSONResponse(
-        content={"success": True, "date": target, "count": len(codes), "codes": codes}
-    )
+    return JSONResponse(content={"success": True, "date": target, "count": len(codes), "codes": codes})
 
 
 @app.get("/api/ml/walkforward")
@@ -1822,7 +1827,11 @@ async def ml_walkforward():
     与 /api/ml/gbm 一致: 训练走 `make ml-walkforward`, 这里只读最近一次落盘报告。
     """
     reports_dir = PROJECT_ROOT / "output" / "reports"
-    files = sorted(reports_dir.glob("ml_walkforward*.json"), key=lambda p: p.stat().st_mtime, reverse=True) if reports_dir.exists() else []
+    files = (
+        sorted(reports_dir.glob("ml_walkforward*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        if reports_dir.exists()
+        else []
+    )
     if not files:
         return JSONResponse(content={"success": False, "error": "无滚动验证报告 (请先运行 make ml-walkforward)"})
     import json as _json
