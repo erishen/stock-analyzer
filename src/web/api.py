@@ -23,7 +23,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from config import get_stock_analysis_db_path
+from config import get_stock_analysis_db_path, get_stock_klines_db_path
 
 from . import notify_hook
 from .schemas import (
@@ -1699,6 +1699,18 @@ async def get_stock_detail(code: str, limit: int = 120, days: int = 250):
 def _ml_error(exc: Exception) -> JSONResponse:
     logger.warning("ML 接口失败: %s", exc)
     return JSONResponse(content={"success": False, "error": _safe_error(exc)}, status_code=500)
+
+
+@app.get("/api/data-health")
+async def data_health(date: str | None = None):
+    """日级数据体检 (成交额缺失/涨跌分布/量能/OHLC 一致性)。"""
+    try:
+        from data.quality import daily_health as _daily_health
+
+        health = _daily_health(get_stock_klines_db_path(), date=date)
+        return JSONResponse(content={"success": True, "health": health.to_dict()})
+    except Exception as e:
+        return JSONResponse(content={"success": False, "error": _safe_error(e)}, status_code=500)
 
 
 @app.get("/api/ml/status")

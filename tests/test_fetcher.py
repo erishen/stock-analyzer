@@ -203,6 +203,7 @@ class TestStockDataFetcher:
 
         record2 = record1.copy()
         record2["close"] = 11.0
+        record2["high"] = 11.2  # high 必须包住 close, 否则会被合法性闸门丢弃
         fetcher.save_klines([record2])
 
         conn = sqlite3.connect(str(temp_db))

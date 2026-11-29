@@ -373,7 +373,7 @@ def test_methodology_endpoint_shape(client):
     assert data["updated_at"]
     assert "不是投资建议" in data["disclaimer"]  # 页面必须自带"不是投资建议"声明
     ids = [s["id"] for s in data["sections"]]
-    assert ids == ["scan", "backtest", "ml", "failures", "universe"]
+    assert ids == ["scan", "backtest", "ml", "failures", "data", "universe"]
     for section in data["sections"]:
         assert section["title"] and section["summary"]
         assert section["items"], f"{section['id']} 至少要有一条算法说明"
@@ -400,3 +400,36 @@ def test_safe_error_masks_absolute_paths():
     assert "/Users" not in msg
     assert "<path>" in msg
     assert _safe_error(ValueError("参数不合法")) == "参数不合法"
+
+
+def test_data_health_endpoint(client, tmp_path, monkeypatch):
+    """数据体检端点返回 verdict 与指标。"""
+    import sqlite3
+
+    from data import quality
+
+    db = tmp_path / "klines.db"
+    conn = sqlite3.connect(str(db))
+    conn.execute(
+        "CREATE TABLE stock_klines (code TEXT, date TEXT, open REAL, close REAL, high REAL, low REAL, volume REAL, amount REAL)"
+    )
+    for code, close, vol, amt in (("000001", 10.0, 1_000_000, 1e8), ("000002", 20.0, 2_000_000, 2e8)):
+        conn.execute(
+            "INSERT INTO stock_klines VALUES (?, '2026-11-26', ?, ?, ?, ?, ?, ?)",
+            (code, close, close, close, close, vol, amt),
+        )
+    for code, close, vol, amt in (("000001", 10.1, 1_000_000, 1e8), ("000002", 20.2, 2_000_000, 2e8)):
+        conn.execute(
+            "INSERT INTO stock_klines VALUES (?, '2026-11-27', ?, ?, ?, ?, ?, ?)",
+            (code, close, close, close, close, vol, amt),
+        )
+    conn.commit()
+    conn.close()
+
+    original = quality.daily_health
+    monkeypatch.setattr(quality, "daily_health", lambda *a, **k: original(db))
+    resp = client.get("/api/data-health")
+    body = resp.json()
+    assert resp.status_code == 200
+    assert body["success"] is True
+    assert body["health"]["verdict"] == "ok"

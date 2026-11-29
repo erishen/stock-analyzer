@@ -38,6 +38,7 @@ A 股市场分析工具集 —— 面向日线 K 线的 ETL 数据管道、全�
 - **🤖 AI 选股** — 用自然语言提问，系统对真实数据运行只读 Text2SQL 数据管道，并以图表、持仓诊断和动态追问给出回答
 - **ML 模型** — LightGBM 横截面排名（选股）、Isolation Forest 异常检测、K-Means 风格聚类、GARCH(1,1) 波动率建模（`src/ml/`，详见 [docs/ML_MODELS.md](docs/ML_MODELS.md)）
 - **钉钉日报推送（可选）** — 把最新横截面整理成一条 markdown 推到钉钉群机器人（支持加签，零新增依赖），推送失败不影响调用方（`src/notify/`，详见 [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md)）
+- **数据质量闸门** — 入库前逐行校验 K 线合法性（OHLC 包络、非正价格），并按日对比横截面体检（涨跌离散度 / 成交额缺失 / 量能单位跳变 / 覆盖面），对应 `data-health` 命令与 `GET /api/data-health`（`src/data/quality.py`，详见 [docs/DATA_QUALITY.md](docs/DATA_QUALITY.md)）
 - **Web 界面** — React + Vite + TypeScript 前端，基于 ECharts，共 12 个 Tab，红涨绿跌配色，含术语字典与方法论说明
 
 ## 🚀 快速开始
