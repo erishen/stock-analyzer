@@ -57,6 +57,51 @@ _COMPILED_COLUMNS = (
     "mom_sum",
 )
 
+# 从库里读的原始列 (按票拼接后交给 _compile_code_arrays 补预计算列)
+_RAW_QUERY_COLUMNS = ("close", "volume", "rsi", "boll_upper", "boll_lower", "ma5", "ma10", "ma20")
+_RAW_COLUMNS = (*_RAW_QUERY_COLUMNS, "dates")
+
+
+def _compile_code_arrays(raw: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """把一只票的原始列编译成选股热点需要的数组 (含预计算列)。"""
+    close = np.asarray(raw["close"], dtype=float)
+    n = close.size
+
+    # 预计算动量/波动率/多因子动量 (窗口=PRECOMP_VOL_WINDOW), 避免选股时逐日重复窗口计算。
+    # 向量化 rolling 实现, 与原始实现语义逐位一致 (skipna + ddof=1)。
+    # momentum[i] = close[i]/close[i-L] - 1
+    momentum = np.full(n, np.nan, dtype=float)
+    if n > PRECOMP_LOOKBACK:
+        momentum[PRECOMP_LOOKBACK:] = close[PRECOMP_LOOKBACK:] / close[:-PRECOMP_LOOKBACK] - 1.0
+
+    # ret[k] = close[k]/close[k-1] - 1
+    ret = np.full(n, np.nan, dtype=float)
+    ret[1:] = close[1:] / close[:-1] - 1.0
+    ret_s = pd.Series(ret)
+
+    # volatility[i] = std(ret[i-W+1..i-1]) 忽略 NaN, ddof=1;
+    # 等价原始 `close[i-W:i].pct_change().std()`。
+    W = PRECOMP_VOL_WINDOW
+    vol = ret_s.rolling(W - 1).std().shift(1).values
+    vol = np.where(np.isnan(vol), 1.0, vol)
+    vol[:W] = 1.0  # 与原实现 date_idx<window 返回 1.0 一致
+
+    # 多因子动量: mom_sum[i] = sum(ret[i-W+1..i-1]) 忽略 NaN
+    vol_sum = ret_s.rolling(W - 1).sum().shift(1).values
+
+    columns: dict[str, np.ndarray] = {}
+    for col in _COMPILED_COLUMNS:
+        if col == "momentum":
+            columns[col] = momentum
+        elif col == "volatility":
+            columns[col] = vol
+        elif col == "mom_sum":
+            columns[col] = vol_sum
+        else:
+            columns[col] = np.asarray(raw[col], dtype=float)
+    columns["dates"] = raw["dates"]
+    return columns
+
 
 @dataclass
 class Trade:
@@ -681,64 +726,49 @@ class BacktestEngine:
         if key in _COMPILED_CACHE:
             return _COMPILED_CACHE[key]
 
-        query = """
-            SELECT code, date, close, volume,
-                   rsi, boll_upper, boll_lower, ma5, ma10, ma20
-            FROM stock_analysis
-            ORDER BY code, date
-        """
-        df = pd.read_sql_query(query, self.conn)
-        # 纵深防御: 价格合法性 (close 必须 > 0)。历史脏数据形态 O=H=L=C 同值负数/零数,
-        # 已在源头(fetcher)+ETL 拦截, 此处兜底防"库里已存在的旧脏行"污染动量/止损/权益计算。
-        bad = df["close"].isna() | (df["close"] <= 0)
-        if bad.any():
-            logger.warning(f"回测数据加载过滤 {int(bad.sum())} 行非法价格(close<=0/NaN)")
-            df = df[~bad]
-        df["date"] = pd.to_datetime(df["date"])
+        # 分年读: 整表一次进 pandas 是 700 万行 × 10 列, 峰值 2~3GB, 容器 3.9G 限额下
+        # 会被杀(实测服务重启 4 次)。这里按年切片, 只在内存里保留每票的原始列,
+        # 峰值降到约 600MB; 预计算列仍在拼接后按票算, 窗口可跨年不截断。
+        buffers: dict[str, dict[str, list[np.ndarray]]] = {}
+        dropped = 0
+        for year in self._analysis_years():
+            df = pd.read_sql_query(
+                "SELECT code, date, close, volume, rsi, boll_upper, boll_lower, ma5, ma10, ma20 "
+                f"FROM stock_analysis WHERE date >= '{year}-01-01' AND date < '{year + 1}-01-01' "
+                "ORDER BY code, date",
+                self.conn,
+            )
+            if df.empty:
+                continue
+            # 纵深防御: 价格合法性 (close 必须 > 0)。历史脏数据形态 O=H=L=C 同值负数/零数,
+            # 已在源头(fetcher)+ETL 拦截, 此处兜底防"库里已存在的旧脏行"污染动量/止损/权益计算。
+            bad = df["close"].isna() | (df["close"] <= 0)
+            if bad.any():
+                dropped += int(bad.sum())
+                df = df[~bad]
+            for code, group in df.groupby("code", sort=False):
+                slot = buffers.setdefault(code, {c: [] for c in _RAW_COLUMNS})
+                for col in _RAW_QUERY_COLUMNS:
+                    slot[col].append(group[col].to_numpy(dtype=float, copy=False))
+                slot["dates"].append(pd.to_datetime(group["date"]).to_numpy())
+
+        if dropped:
+            logger.warning(f"回测数据加载过滤 {dropped} 行非法价格(close<=0/NaN)")
 
         all_data: dict[str, dict[str, np.ndarray]] = {}
-        for code, group in df.groupby("code"):
-            group = group.reset_index(drop=True)
-            close = group["close"].to_numpy(dtype=float)
-            n = len(group)
-
-            # 预计算动量/波动率/多因子动量 (窗口=PRECOMP_VOL_WINDOW), 避免选股时逐日重复窗口计算。
-            # 向量化 rolling 实现, 与原始实现语义逐位一致 (skipna + ddof=1)。
-            # momentum[i] = close[i]/close[i-L] - 1
-            momentum = np.full(n, np.nan, dtype=float)
-            if n > PRECOMP_LOOKBACK:
-                momentum[PRECOMP_LOOKBACK:] = close[PRECOMP_LOOKBACK:] / close[:-PRECOMP_LOOKBACK] - 1.0
-
-            # ret[k] = close[k]/close[k-1] - 1
-            ret = np.full(n, np.nan, dtype=float)
-            ret[1:] = close[1:] / close[:-1] - 1.0
-            ret_s = pd.Series(ret)
-
-            # volatility[i] = std(ret[i-W+1..i-1]) 忽略 NaN, ddof=1;
-            # 等价原始 `close[i-W:i].pct_change().std()`。
-            W = PRECOMP_VOL_WINDOW
-            vol = ret_s.rolling(W - 1).std().shift(1).values
-            vol = np.where(np.isnan(vol), 1.0, vol)
-            vol[:W] = 1.0  # 与原实现 date_idx<window 返回 1.0 一致
-
-            # 多因子动量: mom_sum[i] = sum(ret[i-W+1..i-1]) 忽略 NaN
-            vol_sum = ret_s.rolling(W - 1).sum().shift(1).values
-
-            columns: dict[str, np.ndarray] = {}
-            for col in _COMPILED_COLUMNS:
-                if col == "momentum":
-                    columns[col] = momentum
-                elif col == "volatility":
-                    columns[col] = vol
-                elif col == "mom_sum":
-                    columns[col] = vol_sum
-                else:
-                    columns[col] = group[col].to_numpy(dtype=float, copy=False)
-            columns["dates"] = group["date"].to_numpy()
-            all_data[code] = columns
+        for code, slot in buffers.items():
+            raw = {col: np.concatenate(chunks) for col, chunks in slot.items()}
+            all_data[code] = _compile_code_arrays(raw)
 
         _COMPILED_CACHE[key] = all_data
         return all_data
+
+    def _analysis_years(self) -> range:
+        """分析库覆盖的年份区间; 用来按年切片, 避免一次性读整表。"""
+        row = self.conn.execute("SELECT MIN(date), MAX(date) FROM stock_analysis").fetchone()
+        if not row or not row[0] or not row[1]:
+            return range(0)
+        return range(int(str(row[0])[:4]), int(str(row[1])[:4]) + 1)
 
     def get_date_range(self, all_data: dict[str, dict[str, np.ndarray]]) -> list[str]:
         """获取日期范围"""

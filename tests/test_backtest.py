@@ -227,3 +227,42 @@ class TestTrendFollowingStrategy:
         strategy = TrendFollowingStrategy()
         assert strategy.holding_days == 5
         assert strategy.max_stocks == 10
+
+
+class TestStreamingPanelLoad:
+    """按年切片加载不得改变拼接顺序与跨年预计算窗口。"""
+
+    def test_cross_year_panel_keeps_order_and_momentum(self, tmp_path):
+        import numpy as np
+
+        from src.strategy.backtest import BacktestEngine
+
+        db = tmp_path / "analysis.db"
+        conn = sqlite3.connect(str(db))
+        conn.execute(
+            "CREATE TABLE stock_analysis (code TEXT, date TEXT, close REAL, volume REAL,"
+            " rsi REAL, boll_upper REAL, boll_lower REAL, ma5 REAL, ma10 REAL, ma20 REAL)"
+        )
+        closes = [10.0 + i for i in range(40)]
+        rows = []
+        for i, c in enumerate(closes):
+            day = i + 1
+            date = f"2025-12-{day:02d}" if day <= 31 else f"2026-01-{day - 31:02d}"
+            rows.append(("sh600000", date, c, 1e6, 50.0, c + 1, c - 1, c, c, c))
+        conn.executemany("INSERT INTO stock_analysis VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
+        conn.commit()
+        conn.close()
+
+        engine = BacktestEngine(db)
+        engine.connect()
+        try:
+            panel = engine.get_all_stock_data()
+        finally:
+            engine.close()
+
+        cols = panel["sh600000"]
+        assert list(cols["dates"].astype("datetime64[D]").astype(str))[:2] == ["2025-12-01", "2025-12-02"]
+        assert str(cols["dates"][-1])[:10] == "2026-01-09", "跨年日期必须按 code,date 顺序拼接"
+        close = np.asarray(cols["close"])
+        assert np.allclose(close, closes)
+        assert np.isclose(cols["momentum"][20], close[20] / close[0] - 1.0), "窗口跨年不能截断"
