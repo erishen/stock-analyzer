@@ -35,6 +35,7 @@ This project is a quantitative-research / paper-trading tool for educational and
 - **Paper Trading** — Simulated portfolio: record positions, get MA/MACD/RSI-based diagnostics, stop-loss/take-profit alerts, and trade history
 - **🤖 AI Stock Picking** — Ask questions in natural language; the system runs a read-only Text2SQL pipeline against real data and answers with charts, portfolio diagnostics, and dynamic follow-up questions
 - **ML Models** — LightGBM cross-sectional ranking (stock picking), Isolation Forest anomaly detection, K-Means style clustering, and GARCH(1,1) volatility modeling (`src/ml/`, see [docs/ML_MODELS.md](docs/ML_MODELS.md))
+- **DingTalk Digest (optional)** — Push the latest cross-section as one markdown card to a DingTalk bot (signed webhook, no extra deps); failure never breaks the caller (`src/notify/`, see [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md))
 - **Web UI** — React + Vite + TypeScript frontend with ECharts, 12 tabs, red-up/green-down coloring, and a terminology dictionary
 
 ## 🚀 Quick Start
@@ -191,6 +192,7 @@ make ml-cluster       # K-Means clustering
 make ml-garch CODE=600000   # GARCH(1,1) volatility model for one stock
 make daily-update     # daily incremental update + ML sweep (anomaly+cluster) + DingTalk push
 make daily-update-ml  # daily update + full LightGBM retrain (heavier)
+make notify           # push today's digest to DingTalk (needs DINGTALK_WEBHOOK / optional DINGTALK_SECRET)
 make dev              # backend :8001 + frontend :3000 with hot reload, Ctrl+C stops both
 make web-build        # build frontend into src/web/static (served by FastAPI)
 make web-public       # build + serve on 0.0.0.0

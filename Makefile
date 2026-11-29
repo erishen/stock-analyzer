@@ -1,4 +1,4 @@
-.PHONY: help install deps sync-env fetch fetch-sample etl scan visualize analyze accuracy score monitor trade-report export market-timing compare sector sector-validate portfolio portfolio-sharpe web dev web-dev web-build web-public backtest backtest-momentum backtest-reversion backtest-trend backtest-multifactor backtest-optimized backtest-viz backtest-full backtest-benchmark optimize optimize-momentum optimize-reversion db-optimize stats test test-cov lint format clean docker-build docker-up docker-down docker-logs docker-restart docker-ps daily-update daily-update-ml daily-update-backfill backfill-etl data-refresh data-refresh-backfill push-report push-paper check-stale check-coverage check-gaps fill-gaps build-factors market-summary ml-gbm ml-walkforward ml-anomaly ml-cluster ml-garch universe
+.PHONY: help install deps sync-env fetch fetch-sample etl scan visualize analyze accuracy score monitor trade-report export market-timing compare sector sector-validate portfolio portfolio-sharpe web dev web-dev web-build web-public backtest backtest-momentum backtest-reversion backtest-trend backtest-multifactor backtest-optimized backtest-viz backtest-full backtest-benchmark optimize optimize-momentum optimize-reversion db-optimize stats test test-cov lint format clean docker-build docker-up docker-down docker-logs docker-restart docker-ps daily-update daily-update-ml daily-update-backfill backfill-etl data-refresh data-refresh-backfill push-report push-paper check-stale check-coverage check-gaps fill-gaps build-factors market-summary ml-gbm ml-walkforward ml-anomaly ml-cluster ml-garch universe notify notify-dry
 
 help:
 	@echo "Stock Analyzer - 股票数据分析工具"
@@ -45,6 +45,8 @@ help:
 	@echo "  daily-update-backfill  补数更新 (所有落后股票, 含钉钉推送)"
 	@echo "  backfill-etl    宿主补算指标缺口 (klines 有数据但 analysis 未算的股票)"
 	@echo "  data-refresh    一键刷新: 宿主更新 + 重启容器 (容器长驻进程缓存旧数据, 须重启才能读到最新)"
+	@echo "  notify          推送当日横截面摘要到钉钉 (需 DINGTALK_WEBHOOK)"
+	@echo "  notify-dry      只打印当日摘要, 不发送"
 	@echo "  push-report     推送最新更新报告到钉钉群"
 	@echo "  push-paper      推送最新模拟仓自动交易摘要到钉钉群"
 	@echo "  check-coverage  当日覆盖校验+缺口补拉 (源端晚发布当日 bar 时会缺 4% 而不报错)"
@@ -145,6 +147,14 @@ data-refresh: daily-update
 data-refresh-backfill: daily-update-backfill
 	@echo "✅ 宿主补数更新完成"
 
+
+notify:
+	@echo "推送当日横截面摘要到钉钉 (需 DINGTALK_WEBHOOK; 公开版不依赖 data_tools/)"
+	uv run python -m src.main notify
+
+notify-dry:
+	@echo "只打印当日摘要, 不发送"
+	uv run python -m src.main notify --dry-run
 
 push-report:
 	@echo "推送最新 daily_update 报告到钉钉群"
