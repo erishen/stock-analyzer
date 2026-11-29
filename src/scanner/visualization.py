@@ -5,7 +5,6 @@ Signal Visualization for Stock Analyzer.
 
 import json
 import logging
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
@@ -13,7 +12,6 @@ from typing import ClassVar
 import matplotlib.pyplot as plt
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 from utils.font_config import setup_chinese_font
 
 logger = logging.getLogger(__name__)

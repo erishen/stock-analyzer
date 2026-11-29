@@ -13,15 +13,16 @@
 
 from __future__ import annotations
 
+import logging
+
+logger = logging.getLogger(__name__)
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 from config import get_stock_analysis_db_path
 
 # 默认横截面排名特征（与 scripts/ml_factor_mining.py 口径一致）
@@ -161,10 +162,10 @@ def load_analysis_data(
     if use_cache and cache_file.exists():
         try:
             df = pd.read_pickle(cache_file, compression="gzip")
-            print(f"  命中面板缓存 {cache_file.name} ({len(df):,} 行)", file=sys.stderr, flush=True)
+            logger.info(f"  命中面板缓存 {cache_file.name} ({len(df):,} 行)")
             return df
         except Exception as e:  # 缓存损坏就重新读库, 不阻断实验
-            print(f"  缓存读取失败({type(e).__name__}), 重新读库", file=sys.stderr, flush=True)
+            logger.info(f"  缓存读取失败({type(e).__name__}), 重新读库")
             cache_file.unlink(missing_ok=True)
 
     import sqlite3
@@ -181,16 +182,16 @@ def load_analysis_data(
                 continue
             df[list(dict.fromkeys(features))] = df[list(dict.fromkeys(features))].astype("float32")
             chunks.append(df)
-            print(f"  加载 {y}: {len(df):,} 行", file=sys.stderr, flush=True)
+            logger.info(f"  加载 {y}: {len(df):,} 行")
     df = pd.concat(chunks, ignore_index=True)
     df.sort_values(["code", "date"], kind="stable", ignore_index=True, inplace=True)
     if use_cache:
         try:
             cache_file.parent.mkdir(parents=True, exist_ok=True)
             df.to_pickle(cache_file, compression="gzip")
-            print(f"  面板缓存已写入 {cache_file.name}", file=sys.stderr, flush=True)
+            logger.info(f"  面板缓存已写入 {cache_file.name}")
         except Exception as e:  # 缓存写失败不影响实验
-            print(f"  面板缓存写入失败({type(e).__name__}), 跳过", file=sys.stderr, flush=True)
+            logger.info(f"  面板缓存写入失败({type(e).__name__}), 跳过")
     return df
 
 
@@ -208,7 +209,7 @@ def filter_universe(df: pd.DataFrame, min_price: float = 2.0) -> pd.DataFrame:
     df["name"] = df["code"].map(names).fillna("")
     n0 = len(df)
     df = df[(~df["name"].map(is_st)) & (df["close"] >= min_price)].copy()
-    print(f"  ST/低价过滤: {n0:,} -> {len(df):,}", file=sys.stderr, flush=True)
+    logger.info(f"  ST/低价过滤: {n0:,} -> {len(df):,}")
     return df
 
 
@@ -250,7 +251,7 @@ def save_json_report(obj: Any, path: Path) -> Path:
     """写 JSON 报告并返回路径。"""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"\n💾 已保存: {path}", file=sys.stderr)
+    logger.info(f"\n💾 已保存: {path}")
     return path
 
 

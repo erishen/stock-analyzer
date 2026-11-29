@@ -16,14 +16,14 @@ IC, 才能看出稳定性——以及"平均 IC 是不是靠某一期撑着"。
 
 from __future__ import annotations
 
-import sys
+import logging
+
+logger = logging.getLogger(__name__)
 from dataclasses import asdict, dataclass
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 from ml.common import (
     GBM_FEATURES,
     add_cross_sectional_ranks,
@@ -272,10 +272,8 @@ def run_walk_forward(args, progress_callback=None) -> dict:
 
     _progress("加载数据")
     df = prepare_samples(args.start_year, args.end_year, args.horizon, args.min_price, args.db)
-    print(
+    logger.info(
         f"  样本: {len(df):,} 行 / {df['code'].nunique():,} 只 / {df['date'].min()}~{df['date'].max()}",
-        file=sys.stderr,
-        flush=True,
     )
 
     report = walk_forward(df, config, progress=_progress)
@@ -293,14 +291,14 @@ def run_walk_forward(args, progress_callback=None) -> dict:
 
     if report.get("ok"):
         ic = report["ic"]
-        print(
+        logger.info(
             f"\n滚动样本外: {ic['n_periods']} 期 | IC 均值 {ic['mean']:+.4f} | ICIR {ic['icir']:+.2f} "
             f"| IC>0 占比 {ic['positive_rate']:.1%}"
         )
         b = report["bootstrap"]
-        print(f"bootstrap: 95% CI [{b['ci_low']:+.3f}, {b['ci_high']:+.3f}] p={b['p_le_zero']:.3f}")
+        logger.info(f"bootstrap: 95% CI [{b['ci_low']:+.3f}, {b['ci_high']:+.3f}] p={b['p_le_zero']:.3f}")
     else:
-        print(f"\n滚动验证失败: {report.get('error')}")
+        logger.info(f"\n滚动验证失败: {report.get('error')}")
     return report
 
 

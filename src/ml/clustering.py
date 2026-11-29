@@ -11,13 +11,12 @@
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
+import logging
 
+logger = logging.getLogger(__name__)
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 from ml.common import (
     CLUSTER_FEATURES,
     add_cross_sectional_ranks,
@@ -172,6 +171,6 @@ def run_cluster(args) -> None:
         raise SystemExit(str(e)) from e
     out = report_path(args.output, "ml_cluster_report.json")
     save_json_report(report, out)
-    print(f"\n聚类概况 (k={report['n_clusters']}):")
+    logger.info(f"\n聚类概况 (k={report['n_clusters']}):")
     for c in report["clusters"]:
-        print(f"  簇{c['cluster']}: {c['size']} 只 ({c['share_pct']}%)  均涨 {c['avg_change_pct']:+.2f}%")
+        logger.info(f"  簇{c['cluster']}: {c['size']} 只 ({c['share_pct']}%)  均涨 {c['avg_change_pct']:+.2f}%")

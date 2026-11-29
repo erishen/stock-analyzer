@@ -15,14 +15,14 @@
 
 from __future__ import annotations
 
+import logging
+
+logger = logging.getLogger(__name__)
 import contextlib
-import sys
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 from ml.common import (
     GBM_FEATURES,
     add_cross_sectional_ranks,
@@ -245,11 +245,11 @@ def run_gbm(args, progress_callback=None) -> None:
     feats = model.features
 
     _cb("加载数据")
-    print(">>> 加载数据...", file=sys.stderr, flush=True)
+    logger.info(">>> 加载数据...")
     df = load_analysis_data(feats, args.start_year, args.end_year, args.db)
     df = compute_forward_return(df, args.horizon)
     _cb("特征工程")
-    print(">>> 特征工程（ST/低价过滤 + 流动性暴露 + 横截面归一化）...", file=sys.stderr, flush=True)
+    logger.info(">>> 特征工程（ST/低价过滤 + 流动性暴露 + 横截面归一化）...")
     df = filter_universe(df, args.min_price)
     neutral_mode = str(getattr(args, "neutralize", "none") or "none").lower()
     if neutral_mode not in ("none", "feature", "pred", "both"):
@@ -271,14 +271,14 @@ def run_gbm(args, progress_callback=None) -> None:
             f"请检查 --start-year/--end-year 与 --train-end/--valid-end/--test-start 是否覆盖数据范围"
             f"（--end-year 为不含上界；数据仅到 {df['date'].max()}）"
         )
-    print(f"  切分: train {len(train):,} / valid {len(valid):,} / test {len(test):,}", file=sys.stderr, flush=True)
+    logger.info(f"  切分: train {len(train):,} / valid {len(valid):,} / test {len(test):,}")
 
     _cb("训练")
-    print(">>> 训练 LightGBM (早停指标: valid RankIC)...", file=sys.stderr, flush=True)
+    logger.info(">>> 训练 LightGBM (早停指标: valid RankIC)...")
     model.fit(train, valid)
 
     _cb("评估")
-    print(">>> 样本外评估...", file=sys.stderr, flush=True)
+    logger.info(">>> 样本外评估...")
     test["pred"] = model.predict(test)
     # 诊断: 预测里有多少只是"流动性暴露"本身(日度 pred vs liq_pct 截面相关)
     exposure_before = exposure_ic(test)
@@ -348,8 +348,8 @@ def run_gbm(args, progress_callback=None) -> None:
     out = report_path(args.output, "ml_gbm_report.json")
     save_json_report(report, out)
     _cb("完成")
-    print(
+    logger.info(
         f"\nRankIC: {ic_stats['mean_ic']:+.4f} | ICIR {ic_stats['icir']:+.3f} "
         f"| t值 {ic_stats['t_stat']:+.1f} | 正率 {ic_stats['positive_rate']:.1%} ({ic_stats['n_days']}日)"
     )
-    print(f"Top-{args.top_n} 含费回测: {ml_stats['total_return_pct']:+.1f}%")
+    logger.info(f"Top-{args.top_n} 含费回测: {ml_stats['total_return_pct']:+.1f}%")

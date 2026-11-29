@@ -10,13 +10,12 @@
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
+import logging
 
+logger = logging.getLogger(__name__)
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 from ml.common import (
     ANOMALY_FEATURES,
     add_cross_sectional_ranks,
@@ -153,7 +152,7 @@ def run_anomaly(args) -> None:
         raise SystemExit(str(e)) from e
     out = report_path(args.output, "ml_anomaly_report.json")
     save_json_report(report, out)
-    print(f"  异常股: {report['n_anomalies']} / {report['total_stocks']}")
-    print("\nTop 异常:")
+    logger.info(f"  异常股: {report['n_anomalies']} / {report['total_stocks']}")
+    logger.info("\nTop 异常:")
     for r in report["top_anomalies"]:
-        print(f"  {r['name']:<8} {r['code']}  异常度 {r['severity']:>5.1f}  涨跌 {r['change_percent']:>+6.2f}%")
+        logger.info(f"  {r['name']:<8} {r['code']}  异常度 {r['severity']:>5.1f}  涨跌 {r['change_percent']:>+6.2f}%")

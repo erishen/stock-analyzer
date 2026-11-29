@@ -11,7 +11,7 @@ import urllib.parse
 
 import pytest
 
-from notify import digest, dingtalk
+from src.notify import digest, dingtalk
 
 
 @pytest.fixture(autouse=True)
