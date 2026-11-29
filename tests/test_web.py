@@ -279,7 +279,12 @@ class TestFastAPIApp:
         assert app.title == "Stock Analyzer API"
 
     def test_routes_exist(self):
-        routes = [route.path for route in app.routes]
+        from fastapi.testclient import TestClient
+
+        # 路由由 include_router 挂载, FastAPI 新版在首次请求后才把子路由展平,
+        # 直接遍历 app.routes 会拿到 _IncludedRouter; 改从 OpenAPI 清单校验。
+        with TestClient(app) as client:
+            routes = set(client.get("/openapi.json").json()["paths"])
         assert "/" in routes
         assert "/api/stats" in routes
         assert "/api/scan" in routes
