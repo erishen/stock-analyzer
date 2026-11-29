@@ -380,3 +380,13 @@ def test_methodology_endpoint_shape(client):
         for item in section["items"]:
             for key in ("name", "what", "how", "limits"):
                 assert item[key], f"{section['id']}/{item.get('name')} 缺 {key}"
+
+
+def test_cache_dir_next_to_db(tmp_path):
+    """缓存目录跟随数据库位置, 不因临时库位于根目录子路径而去找 /data (CI 上曾 500)。"""
+    from src.web import api_cache
+
+    db = tmp_path / "analysis.db"
+    with patch("src.web.api_cache._DB_PATH", db):
+        d = api_cache.cache_dir()
+    assert d == tmp_path / "cache"
