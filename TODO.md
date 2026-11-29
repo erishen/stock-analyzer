@@ -11,11 +11,13 @@
 - [x] 数据质量闸门 + 日级体检 (2026-11-29: 入库校验 + `data-health` CLI/接口 + 每日任务告警; 见 [docs/DATA_QUALITY.md](docs/DATA_QUALITY.md))
 - [x] ML 面板加载缓存 (2026-11-29: 同库同特征复用 `output/cache/ml_panel_*.pkl.gz`, 实测 39.7s → 1.1s)
 - [x] 依赖锁收敛 (2026-11-29: `uv.lock` 按本仓库 pyproject 单独重生成, requires-python 与 pyproject 一致, CI/Docker 改 `--frozen`)
+- [x] 慢接口冷启动 (2026-11-29: 回测面板启动后台预热 `WEB_WARM_BACKTEST`, 容器 compose 已开; 冷调用原需整表读 5G 库)
+- [x] output/cache 冗余清理 (2026-11-29: 删 672MB 派生样本 + 88MB 中间预测, 缓存 796MB→37MB, `ml_neutral_compare.py` 改用 loader 缓存)
 - [x] 覆盖率下限闸门 (2026-11-29: CI `--cov-fail-under=55`, 当前 59%)
 - [x] 量能单位错位根因 (2026-11-29: 东财源"手"未换算, 与腾讯"股"混口径; 抓取侧已修, 历史修复脚本 `scripts/repair_kline_units.py` 干跑出 4,537,321 行待修)
 - [x] 执行历史量能修复 (2026-11-29: 4,537,244 行 ×100 + 全量 ETL 重跑 21 分钟, analysis 与 klines 体积字段已对齐)
 - [x] 2026-11-27 脏数据定因 (腾讯源当天全量 + 东财历史混口径叠加; amount 缺失属腾讯源固有)
-- [ ] `stock_klines.change_percent` 恒 0 的取舍 (补算 or 标注废弃)
+- [x] `stock_klines.change_percent` 口径收敛 (2026-11-29: 写入即按前收盘推导 + 历史回填 2,725,642 行, 双库抽样零差异; 见 DATA_QUALITY.md 第五节)
 
 ### 信号扫描
 - [x] 13 种技术信号检测
