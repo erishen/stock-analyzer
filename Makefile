@@ -1,4 +1,4 @@
-.PHONY: help install deps sync-env fetch fetch-sample etl scan visualize analyze accuracy score monitor trade-report export market-timing compare sector sector-validate portfolio portfolio-sharpe web dev web-dev web-build web-public backtest backtest-momentum backtest-reversion backtest-trend backtest-multifactor backtest-optimized backtest-viz backtest-full backtest-benchmark optimize optimize-momentum optimize-reversion db-optimize stats test test-cov lint format clean docker-build docker-up docker-down docker-logs docker-restart docker-ps daily-update daily-update-ml daily-update-backfill backfill-etl data-refresh data-refresh-backfill push-report push-paper check-stale check-coverage check-gaps fill-gaps build-factors market-summary ml-gbm ml-walkforward ml-anomaly ml-cluster ml-garch universe notify notify-dry
+.PHONY: help install deps sync-env fetch fetch-sample etl scan visualize analyze accuracy score monitor trade-report export market-timing compare sector sector-validate portfolio portfolio-sharpe web dev web-dev web-build web-public backtest backtest-momentum backtest-reversion backtest-trend backtest-multifactor backtest-optimized backtest-viz backtest-full backtest-benchmark optimize optimize-momentum optimize-reversion db-optimize stats test test-cov lint format clean privacycheck docker-build docker-up docker-down docker-logs docker-restart docker-ps daily-update daily-update-ml daily-update-backfill backfill-etl data-refresh data-refresh-backfill push-report push-paper check-stale check-coverage check-gaps fill-gaps build-factors market-summary ml-gbm ml-walkforward ml-anomaly ml-cluster ml-garch universe notify notify-dry
 
 help:
 	@echo "Stock Analyzer - 股票数据分析工具"
@@ -400,8 +400,13 @@ ml-garch:
 	uv sync --extra ml
 	uv run python -m src.main ml-garch --code $(CODE) --output output/reports/ml_garch_$(CODE).json
 
-test:
+test: privacycheck
 	uv run pytest tests/ -v
+
+# Byte-level privacy guard: HEAD blobs + staged index + dirty worktree files.
+# Runs first in `test` so a leak cannot slip in beside a green test suite.
+privacycheck:
+	python3 scripts/check-repo-privacy.py
 
 test-cov:
 	uv run pytest tests/ -v --cov=src --cov-report=term-missing

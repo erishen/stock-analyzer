@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # ============================================================
-# Stock Analyzer — invest-kit monorepo member
-# Build context: invest-kit/（仓库根，见 .dockerignore）
+# Stock Analyzer — member of a private monorepo (workspace name stays local)
+# Build context: the monorepo root (see .dockerignore)
 # 数据目录（data/ 内三个 DB）不进镜像，运行时由宿主机 bind mount 共享
 # ============================================================
 
