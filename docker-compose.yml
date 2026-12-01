@@ -19,7 +19,7 @@
 services:
   stock-analyzer:
     build:
-      context: ../..          # invest-kit 仓库根（uv workspace 解析需要）
+      context: ../..          # 私有 monorepo 仓库根（uv workspace 解析需要）
       dockerfile: apps/stock-analyzer/Dockerfile
     image: stock-analyzer:latest
     container_name: stock-analyzer
