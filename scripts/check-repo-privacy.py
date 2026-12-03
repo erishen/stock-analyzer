@@ -29,6 +29,7 @@ Usage:
 
 Exit: 0 clean, 1 leak found, 2 guard self-test failed, 3 git/tool error.
 """
+
 import os
 import re
 import subprocess
@@ -63,8 +64,12 @@ PATTERNS = {
 # developer home directories; nothing under the Users tree is ever forgiven.
 _HOME = b"/home/"
 ALLOWED_PATHS = {
-    _HOME + b"lume", _HOME + b"agent", _HOME + b"builder",
-    _HOME + b"runner", _HOME + b"node", _HOME + b"user",
+    _HOME + b"lume",
+    _HOME + b"agent",
+    _HOME + b"builder",
+    _HOME + b"runner",
+    _HOME + b"node",
+    _HOME + b"user",
 }
 
 SENSITIVE_NAME = re.compile(
@@ -85,14 +90,13 @@ GUARD_SOURCE = os.path.abspath(__file__)
 def git(*args):
     try:
         return subprocess.run(
-            ["git", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            ["git", *args],
+            capture_output=True,
             check=True,
         ).stdout
     except subprocess.CalledProcessError as exc:
-        sys.stderr.write(
-            "FAIL  git %s: %s\n" % (" ".join(args), exc.stderr.decode("utf8", "replace").strip())
-        )
-        raise SystemExit(3)
+        sys.stderr.write(f"FAIL  git {' '.join(args)}: {exc.stderr.decode('utf8', 'replace').strip()}\n")
+        raise SystemExit(3) from exc
 
 
 def scan(data):
@@ -118,13 +122,13 @@ def read_worktree(path, label):
     """Bytes of a local file; never turn a read failure into a green result."""
     try:
         if os.path.getsize(path) > MAX_WORKTREE_BYTES:
-            sys.stderr.write("FAIL  worktree file too large to scan: %s\n" % label)
+            sys.stderr.write(f"FAIL  worktree file too large to scan: {label}\n")
             raise SystemExit(3)
         with open(path, "rb") as handle:
             return handle.read()
     except OSError as exc:
-        sys.stderr.write("FAIL  cannot read worktree file %s: %s\n" % (label, exc))
-        raise SystemExit(3)
+        sys.stderr.write(f"FAIL  cannot read worktree file {label}: {exc}\n")
+        raise SystemExit(3) from exc
 
 
 def self_test():
@@ -135,22 +139,27 @@ def self_test():
         # token, the monorepo token and a private sibling-repo name. Kept
         # split so this guard never spells any literal in full (self-flagging).
         "private workspace name": (
-            b"cwd " + b"Workspace/CN" + b"B/project "
-            + b"path " + b"inves" + b"t-ki" + b"t"
-            + b" and " + b"stock-algo-lum" + b"e"
+            b"cwd "
+            + b"Workspace/CN"
+            + b"B/project "
+            + b"path "
+            + b"inves"
+            + b"t-ki"
+            + b"t"
+            + b" and "
+            + b"stock-algo-lum"
+            + b"e"
         ),
         "credential": b"token=" + b"sk-" + b"A" * 32,
     }
     for label, sample in samples.items():
         if label not in scan(sample):
-            sys.stderr.write("FAIL  self-test: %s pattern did not fire\n" % label)
+            sys.stderr.write(f"FAIL  self-test: {label} pattern did not fire\n")
             raise SystemExit(2)
     # The repo's own name must never fire: it is legitimate self-reference.
     own_name = b"see " + b"stock-analy" + b"zer for details"
     if scan(own_name):
-        sys.stderr.write(
-            "FAIL  self-test: the repo's own name was flagged (%s)\n" % list(scan(own_name))
-        )
+        sys.stderr.write(f"FAIL  self-test: the repo's own name was flagged ({list(scan(own_name))})\n")
         raise SystemExit(2)
     if scan(b"run as " + _HOME + b"user" + b" in the container"):
         sys.stderr.write("FAIL  self-test: allowlisted container user was flagged\n")
@@ -162,7 +171,7 @@ def self_test():
     with open(GUARD_SOURCE, "rb") as handle:
         own = scan(handle.read())
     if own:
-        sys.stderr.write("FAIL  self-test: guard's own source trips %s\n" % list(own))
+        sys.stderr.write(f"FAIL  self-test: guard's own source trips {list(own)}\n")
         raise SystemExit(2)
     # The worktree reader is exercised too, so a broken disk path cannot
     # quietly turn the new worktree legs into a no-op.
@@ -196,8 +205,7 @@ def collect(scope):
             parts = meta.split()
             # 160000 is a gitlink (submodule commit), not a blob: its oid
             # lives in another repository and cat-file cannot read it here.
-            if (len(parts) == 3 and parts[2] == b"0" and path
-                    and parts[0] != b"160000"):
+            if len(parts) == 3 and parts[2] == b"0" and path and parts[0] != b"160000":
                 item = (parts[1], path)
                 if item not in seen:
                     entries.append(item)
@@ -205,14 +213,10 @@ def collect(scope):
         # Disk reality: tracked files modified relative to HEAD, and files not
         # tracked yet but not ignored either. Both are invisible to HEAD.
         paths = []
-        for path in nul_records(
-            git("diff", "--name-only", "-z", "--no-renames", "HEAD")
-        ):
+        for path in nul_records(git("diff", "--name-only", "-z", "--no-renames", "HEAD")):
             if os.path.isfile(path):
                 paths.append(path)
-        for path in nul_records(
-            git("ls-files", "--others", "--exclude-standard", "-z")
-        ):
+        for path in nul_records(git("ls-files", "--others", "--exclude-standard", "-z")):
             if os.path.isfile(path):
                 paths.append(path)
         for path in paths:
@@ -228,7 +232,8 @@ def collect(scope):
             names.setdefault(parts[0], parts[1])
     entries = []
     for line in git(
-        "cat-file", "--batch-all-objects",
+        "cat-file",
+        "--batch-all-objects",
         "--batch-check=%(objectname) %(objecttype)",
     ).splitlines():
         parts = line.split()
@@ -267,7 +272,7 @@ def main():
         label = path.decode("utf8", "replace")
         if sensitive_name(path):
             leaks += 1
-            sys.stderr.write("FAIL  sensitive filename: %s\n" % label)
+            sys.stderr.write(f"FAIL  sensitive filename: {label}\n")
         if oid is None:
             data = read_worktree(path, label)
             source = "worktree"
@@ -279,18 +284,14 @@ def main():
             continue
         for category, matches in found.items():
             leaks += 1
-            sys.stderr.write(
-                "FAIL  %s in %s (%s):\n" % (category, label, source)
-            )
+            sys.stderr.write(f"FAIL  {category} in {label} ({source}):\n")
             for match in matches[:3]:
-                sys.stderr.write("        %s\n" % redact(category, match).decode("utf8", "replace"))
+                sys.stderr.write("        {}\n".format(redact(category, match).decode("utf8", "replace")))
             if len(matches) > 3:
-                sys.stderr.write("        ... and %d more match(es)\n" % (len(matches) - 3))
+                sys.stderr.write(f"        ... and {len(matches) - 3} more match(es)\n")
 
     if leaks:
-        sys.stderr.write(
-            "FAIL  %d finding(s) across %d item(s) (scope=%s)\n" % (leaks, len(entries), scope)
-        )
+        sys.stderr.write(f"FAIL  {leaks} finding(s) across {len(entries)} item(s) (scope={scope})\n")
         raise SystemExit(1)
 
     if scope == "HEAD":
@@ -300,13 +301,10 @@ def main():
         note = "whole object database"
         worktree = 0
     print(
-        "ok    %d item(s) from %s: no build-machine path / workspace name / "
-        "credential / sensitive filename" % (len(entries), scope)
+        f"ok    {len(entries)} item(s) from {scope}: no build-machine path / workspace name / "
+        "credential / sensitive filename"
     )
-    print(
-        "      scope=%s (%s); worktree=%d; self-test=%d/5 rules live"
-        % (scope, note, worktree, rules)
-    )
+    print(f"      scope={scope} ({note}); worktree={worktree}; self-test={rules}/5 rules live")
     return 0
 
 
