@@ -109,8 +109,38 @@
 
 限制（沿用第四轮 + 本轮新增）：单尾 bootstrap 功效在 7 期下很低，"不显著"不等于"显著为负"；
 2026 为熊市（等权 −25.5%），绝对收益普跌，比较应看**中性化 ML vs 随机**的相对差（−18pp）而非
-绝对值；`pred` 档用 2 阶多项式残差化，可能把真实的非线性 alpha 一并削掉（feature 档若需要
-可另跑，但本轮目标是判定"跨期能否成立"，结论已足够）。
+绝对值；`pred` 档用 2 阶多项式残差化，可能把真实的非线性 alpha 一并削掉（feature 档已另跑，
+见第五轮 b，结论同样不成立）。
+
+---
+
+## 第五轮 b：第四轮 `feature` 中性化的滚动验证 —— 同样不成立（2026-12-06/07 执行）
+
+第四轮里 `feature` 档（对 4 类特征各自做 2 阶流动性中性化 + 桶内重排名，第四轮单一切分
+Top-10 +70.7%，四档里最好）还挂着"单一切分未滚验"的口子。用同一引擎
+`ml-walkforward --neutralize feature` 补上（近端 4 期、train-days 400 提速；每期 GBDT
+约 35min，共 4 期 ~2h28m）：3 个有效期（2026-08-19 / 09-16 / 10-22；第 4 期
+2026-11-19 前向 20 日超数据末端 2026-12-04 而 skip）：
+
+| 指标 | 结果 | 判读 |
+|---|---|---|
+| 逐期 RankIC | +0.1275 / +0.0971 / **−0.0538** | 2/3 期为正（比 pred 档 4/7 期负好），但 2026-10 翻负 |
+| 平均 RankIC / ICIR | +0.057 / 0.586 | IC 高于 pred 档，ICIR 也过 0.5 门槛——表面更好 |
+| 流动性暴露 IC | mean −0.220 / abs 0.220 | **比 pred 档（abs 0.019）差一个量级**：feature 档的桶内重排名只削了桶间梯度，桶内流动性暴露仍在 |
+| bootstrap 95%CI | [−0.054, +0.128]，p=0.136 | 跨 0 不显著（期数少，功效低） |
+| 含费 Top-10 | **−21.7%** | |
+| 随机 Top-10 | −18.6% | ML 比随机**还差 3.1pp** |
+| 全市场等权 | −15.1% | |
+
+**判读**：feature 档"表面更好"（IC 0.057 vs pred 0.038）但**变现同样无效**——含费 Top-10
+跑输随机 3.1pp，且其 0.22 的残存流动性暴露说明第四轮的 +70.7% 里流动性贡献比 pred 档
+拆得干净时更大；剥不干净 = 排序优势仍挂在流动性上，扣费后被随机吃掉。第四轮单一切分的
+"四档里最好"再次确认是 **regime 假象**。
+
+**结论（中性化线整体收口）**：pred 与 feature 两档跨期验证均不成立。ML 路线在本数据上
+稳定停在"排序（对流动性有响应）有效、变现无效"；第四轮四个单一切分档口全部关死，
+**不做** `/api/ml/*` 默认口径。`walk_forward(neutralize={'pred','feature'})` 保留作研究工具，
+`neutralize` 默认 `none`（原行为不变）。
 
 ---
 
@@ -128,6 +158,11 @@ python scripts/ml_neutral_compare.py --start-year 2022 \
 python -m src.main ml-walkforward --neutralize pred --start-year 2022 \
     --max-periods 8 --train-days 500 \
     --output output/reports/ml_walkforward_neutral_pred.json
+
+# 第五轮 b（feature 中性化；近端 4 期、train-days 400 提速；每期 ~35min，共 ~2.5h）
+python -m src.main ml-walkforward --neutralize feature --start-year 2022 \
+    --max-periods 4 --train-days 400 \
+    --output output/reports/ml_walkforward_neutral_feature.json
 
 # 中段分位与含费回测的单元口径
 pytest tests/test_neutral.py -v
