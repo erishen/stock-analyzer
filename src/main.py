@@ -1625,6 +1625,13 @@ def main():
     ml_wf_parser.add_argument("--embargo", type=int, default=20, help="训练末端与信号日间隔(交易日)")
     ml_wf_parser.add_argument("--top-n", type=int, default=10, help="Top-N 组合数量")
     ml_wf_parser.add_argument("--min-price", type=float, default=2.0, help="最低价格过滤")
+    ml_wf_parser.add_argument(
+        "--neutralize",
+        type=str,
+        default="none",
+        choices=["none", "pred", "feature", "both"],
+        help="流动性中性化档(同 ml-gbm): pred=每期预测残差化, feature=桶内重排名重训, both=两者叠加; 默认 none 走既有全市场排名路径",
+    )
     ml_wf_parser.add_argument("--boot", type=int, default=500, help="bootstrap 次数")
     ml_wf_parser.add_argument("--seed", type=int, default=20261128, help="bootstrap 随机种子")
     ml_wf_parser.add_argument("--max-periods", type=int, help="只跑最后 N 期(调试用)")

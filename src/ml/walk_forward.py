@@ -35,6 +35,7 @@ from ml.common import (
     report_path,
     save_json_report,
 )
+from ml.neutral import add_liquidity_exposure, neutralize_features, residualize_predictions
 
 
 @dataclass
@@ -51,6 +52,12 @@ class WalkForwardConfig:
     n_boot: int = 500
     seed: int = 20261128
     max_periods: int | None = None
+    # 流动性中性化档(与 ml-gbm --neutralize 同语义):
+    #   none      全市场横截面排名(默认, 既有路径逐位不变)
+    #   pred      基础特征 + 每期预测做 2 阶截面残差化(pred_neutral)
+    #   feature   桶内重排名后重训(特征级)
+    #   both      桶内重排名重训 + 预测残差化
+    neutralize: str = "none"
 
 
 def build_periods(
@@ -146,6 +153,13 @@ def walk_forward(
         progress: 可选回调 fn(stage, done, total)
     """
     config = config or WalkForwardConfig()
+    neutralize = config.neutralize
+    active_pred = "pred_neutral" if neutralize in ("pred", "both") else "pred"
+    # 每期残差化 / 评估需要的附加列
+    frame_cols = ["code", "date", "fwd", "close"]
+    if neutralize != "none":
+        frame_cols.append("liq_pct")
+    frame_cols.append(active_pred)
     dates = sorted(df["date"].unique())
     periods = build_periods(dates, config)
     if not periods:
@@ -181,8 +195,11 @@ def walk_forward(
         model = model_factory()
         model.fit(train, valid)
         signal["pred"] = model.predict(signal)
+        if neutralize in ("pred", "both"):
+            # 预测级中性化: 把该信号日预测里能被流动性解释的部分残差掉(2 阶截面回归)
+            signal = residualize_predictions(signal, out_col="pred_neutral")
 
-        ic_series = daily_rankic(signal).dropna()
+        ic_series = daily_rankic(signal, pred=active_pred).dropna()
         ic = float(ic_series.iloc[0]) if len(ic_series) else float("nan")
         if np.isfinite(ic):
             ics.append(ic)
@@ -195,7 +212,7 @@ def walk_forward(
                 "ic": round(ic, 4) if np.isfinite(ic) else None,
             }
         )
-        preds_frames.append(signal[["code", "date", "pred", "fwd", "close"]])
+        preds_frames.append(signal[frame_cols])
 
     if not ics:
         return {"ok": False, "error": "没有任何一期产出有效 IC", "periods": rows}
@@ -207,14 +224,20 @@ def walk_forward(
 
         test = pd.concat(preds_frames, ignore_index=True)
         rebalance = sorted(test["date"].unique())
-        _, ml_stats = backtest_topn(test, rebalance, config.top_n)
-        _, rand_stats = backtest_topn(test, rebalance, config.top_n, seed=config.seed % 1000)
+        _, ml_stats = backtest_topn(test, rebalance, config.top_n, pred_col=active_pred)
+        _, rand_stats = backtest_topn(test, rebalance, config.top_n, seed=config.seed % 1000, pred_col=active_pred)
         evaluation = {
             "ml_topn": ml_stats,
             "random_n": rand_stats,
             "equal_weight": equal_weight_baseline(test, rebalance),
             "rebalance_days": len(rebalance),
+            "neutralize": neutralize,
+            "pred_col": active_pred,
         }
+        if neutralize != "none" and "liq_pct" in test.columns:
+            from ml.neutral import exposure_ic
+
+            evaluation["exposure_ic"] = exposure_ic(test, pred_col=active_pred)
 
     ic_stats = aggregate_ic(ics)
     boot = bootstrap_ic(ics, config.n_boot, config.seed)
@@ -242,12 +265,26 @@ def prepare_samples(
     horizon: int = 20,
     min_price: float = 2.0,
     db_path: str | None = None,
+    neutralize: str = "none",
 ) -> pd.DataFrame:
-    """加载分析库 → 未来收益标签 → 过滤 → 横截面排名 (与 gbm_rank 同一套预处理)。"""
+    """加载分析库 → 未来收益标签 → 过滤 → 横截面排名 (与 gbm_rank 同一套预处理)。
+
+    neutralize:
+      - none: 全市场横截面排名(默认, 既有路径逐位不变);
+      - pred: 全市场排名 + 流动性暴露列(每期预测后做残差化, 需 liq_pct);
+      - feature/both: 流动性桶内重排名(neutralize_features)替代全市场排名;
+      - both: 桶内重排名 + 每期预测残差化。
+    """
     df = load_analysis_data(list(GBM_FEATURES), start_year, end_year, db_path)
     df = compute_forward_return(df, horizon)
     df = filter_universe(df, min_price)
-    df = add_cross_sectional_ranks(df, list(GBM_FEATURES))
+    if neutralize in ("feature", "both"):
+        df = add_liquidity_exposure(df)
+        df = neutralize_features(df, list(GBM_FEATURES))
+    else:
+        df = add_cross_sectional_ranks(df, list(GBM_FEATURES))
+        if neutralize == "pred":
+            df = add_liquidity_exposure(df)
     df = add_target_rank(df)
     return df
 
@@ -264,16 +301,22 @@ def run_walk_forward(args, progress_callback=None) -> dict:
         n_boot=args.boot,
         seed=args.seed,
         max_periods=getattr(args, "max_periods", None),
+        neutralize=str(getattr(args, "neutralize", "none") or "none").lower(),
     )
+    if config.neutralize not in ("none", "pred", "feature", "both"):
+        raise SystemExit(f"未知中性化档 {config.neutralize}，可选 none/pred/feature/both")
 
     def _progress(stage: str, done: int = 0, total: int = 0):
         if progress_callback:
             progress_callback(stage, done, total)
 
     _progress("加载数据")
-    df = prepare_samples(args.start_year, args.end_year, args.horizon, args.min_price, args.db)
+    df = prepare_samples(
+        args.start_year, args.end_year, args.horizon, args.min_price, args.db, neutralize=config.neutralize
+    )
     logger.info(
-        f"  样本: {len(df):,} 行 / {df['code'].nunique():,} 只 / {df['date'].min()}~{df['date'].max()}",
+        f"  样本: {len(df):,} 行 / {df['code'].nunique():,} 只 / {df['date'].min()}~{df['date'].max()} "
+        f"(中性化档: {config.neutralize})",
     )
 
     report = walk_forward(df, config, progress=_progress)
