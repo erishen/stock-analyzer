@@ -66,6 +66,13 @@ data/asset_snapshot.db
 data/stock_financial_pit.db
 data/stock_event_pit.db
 data/portfolio_review.json
+
+# 真实持仓快照/周报：个人资产数据，永不入库（weekly.py 默认输出落这里）
+data/portfolio/real/
+data/portfolio/weekly/
+# 中性占位目录：本地快照可放这里，同样不入库
+data/portfolio/snapshots/
+
 # 北向 PIT 库由 scripts/build_northbound_pit.py 从源端重建（~20 MB 派生产物）
 data/stock_northbound_pit.db
 # 交易日历由 research/data/panel_10y.pkl 导出，供北向 PIT 对齐使用
