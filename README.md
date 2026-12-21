@@ -203,6 +203,66 @@ make build-factors    # build ratio adjustment factors (dividends/splits, for ba
 make test             # run the full pytest suite
 ```
 
+### 风险定仓 (sizing) — ② 实盘优化
+
+`portfolio_review` 除**诊断**外，新增**行动层**：把风险指标翻译成「持多少 / 止损设哪 / 何时降仓」。
+全部是**风险预算**规则（约束单笔亏损与组合波动，**不创造收益**）——止损/定仓不能把亏损信号
+变盈利，只能把亏损控住。方法：k·σ 止损位、单笔风险预算÷止损距离定仓、波动率目标定仓、
+回撤 kill-switch 降仓、**组合层历史 CVaR95 整仓降仓**（尾部风险超预算 → 建议缩到 `budget/cvar`）。
+
+另有**执行纪律闸门**（`execution.py`）：买入前对候选票判断「明天能不能追/该不该追」——
+近/封涨停（硬板，买不进且可买子集历史为负）→ BLOCK；大涨/近 52 周高/换手异常 → CAUTION；
+否则 PASS。这是**执行纪律，非预测**（固化龙虎榜「买不进的硬板」教训）。
+
+```bash
+# 对股票持仓 CSV 输出定仓建议（资金 10 万，单笔风险 1%，目标波动 15%，单票上限 20%）
+uv run python -m data_tools.portfolio_review.sizing \
+    --stocks data/portfolio/stocks.csv --capital 100000 \
+    --risk-budget 0.01 --target-vol 0.15 --max-weight 0.20
+
+# 执行纪律闸门（候选票：近涨停/已拉升/阶段高位/换手异常）
+uv run python -m data_tools.portfolio_review.execution --codes 600519,000858,300750
+
+# 诊断 + 定仓一起跑（需 --positions 产品快照目录 + --stocks）
+uv run python data_tools/portfolio_review/cli.py --positions <目录> --stocks stocks.csv --sizing
+```
+
+**个股持仓跟踪**（`holdings.py`，② 博股市实盘纪律）：对**已买入**个股做逐票止损/纪律 +
+组合 CVaR/回撤降仓。输入持仓 CSV（`code,name,shares,cost[,buy_date][,stop_pct]`，stop_pct 默认 0.10）：
+
+```bash
+uv run python data_tools/portfolio_review/cli.py --holdings data/portfolio/holdings.csv
+# 输出: 每票 现价/盈亏/距止损/破位 + 再买纪律(PASS/CAUTION/BLOCK) + 组合 CVaR95 + kill-switch 降仓系数
+```
+
+`holdings.py` 复用 `stock_metrics`（单票）+ `execution.screen`（再买纪律）+ `sleeve_returns`/
+`portfolio_cvar`（组合历史 CVaR95）+ `kill_switch_scale`（回撤降仓）——与三件套同源，不自造。
+诚实：止损/纪律是**风险控制，不创造 alpha**；CVaR 是历史尾部经验，不预测收益。
+
+**周度纪律流程**（2026-12 新增）：从本地快照目录读取 `money_csv_*/投资产品-表格 1.csv`
+周快照（多账户列，含到期时间）。快照目录由 `.env` 的 `PORTFOLIO_SNAPSHOTS_DIR` 指定，
+未配置时回退到仓库内 `data/portfolio/snapshots/`（该目录已 gitignore，真实持仓永不入库）。
+`weekly.py` 自动定位最新快照 → 跑组合诊断 → 存档到同样被忽略的
+`data/portfolio/weekly/portfolio_<日期>.txt`：
+
+```bash
+# 每周跑一次：组合层诊断（配置/集中度/流动性/风险等级）
+uv run python data_tools/portfolio_review/weekly.py
+# 显式指定快照目录（也可写入 .env 的 PORTFOLIO_SNAPSHOTS_DIR）
+uv run python data_tools/portfolio_review/weekly.py --data-dir /path/to/snapshots
+# 有 A 股个股时，追加个股定仓（--sizing 需 --stocks）
+uv run python data_tools/portfolio_review/weekly.py --stocks my_stocks.csv --sizing
+```
+
+诚实口径：周度诊断覆盖**配置/集中度/流动性/风险等级**；**组合层 CVaR 尾部风险需个股 K 线**，
+基金/债券无日频数据时算不了（脚本会提示）。组合以固收+理财为主、无 A 股个股时，
+个股定仓/执行纪律留待未来买入个股时使用。
+
+组合层 CVaR 口径：**历史** CVaR（无正态假设，对尖峰厚尾稳健），取最差 5% 日的平均损失；
+权重表达真实敞口（含现金部分=0 收益，半仓即一半风险）。执行纪律按板块涨停口径（主板 10%/
+创业/科创 20%/北交所 30%/ST 5%）自动识别。阈值可经 `.env` 覆盖（`PORTFOLIO_*`，
+含 `PORTFOLIO_SLEEVE_CVAR_BUDGET`，见 `config.py`）。测试：`pytest data_tools/portfolio_review/tests/`。
+
 ## Related Articles
 - [51 Indicators × 5000 Stocks: Engineering Practices for Full-Market Technical Scanning](https://erishen.cn/stock_analyzer-en/)
 
