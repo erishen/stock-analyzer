@@ -145,6 +145,9 @@ def send_markdown(
     """
     global _last_send_at, _send_count
 
+    if not text.startswith("【内容·投资】"):
+        text = "【内容·投资】\n" + text
+
     hook = (url or webhook()).strip()
     if not hook:
         return SendResult(False, f"未配置 {WEBHOOK_ENV} (或 {LEGACY_WEBHOOK_ENV})")
