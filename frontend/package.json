@@ -28,17 +28,6 @@
     "vite": "^6.4.6",
     "vitest": "^4.1.11"
   },
-  "pnpm": {
-    "overrides": {
-      "postcss-selector-parser": "6.1.6",
-      "source-map-js": "1.2.2",
-      "@babel/core": "7.29.6",
-      "browserslist": "4.28.7",
-      "tinypool": "2.1.2",
-      "@vitest/mocker": "4.1.12",
-      "baseline-browser-mapping": "2.11.0"
-    }
-  },
   "allowScripts": {
     "esbuild@0.21.5": true,
     "fsevents@2.3.3": true

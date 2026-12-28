@@ -1,0 +1,13 @@
+# pnpm 12+ reads `overrides` from pnpm-workspace.yaml, no longer from
+# package.json's "pnpm" field; keep in sync with pnpm-lock.yaml `overrides`.
+overrides:
+  postcss-selector-parser: 6.1.6
+  source-map-js: 1.2.2
+  '@babel/core': 7.29.6
+  browserslist: 4.28.7
+  tinypool: 2.1.2
+  '@vitest/mocker': 4.1.12
+  baseline-browser-mapping: 2.11.0
+
+allowBuilds:
+  esbuild: true

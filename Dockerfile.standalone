@@ -19,10 +19,10 @@ ARG PNPM_REGISTRY=https://registry.npmmirror.com
 
 WORKDIR /build
 
-COPY frontend/package.json frontend/pnpm-lock.yaml ./frontend/
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./frontend/
 RUN corepack enable \
     && cd frontend \
-    && pnpm install --frozen-lockfile --registry=${PNPM_REGISTRY} --allow-build=esbuild
+    && pnpm install --frozen-lockfile --registry=${PNPM_REGISTRY}
 
 COPY frontend/ ./frontend/
 RUN cd frontend && pnpm build

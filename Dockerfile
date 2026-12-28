@@ -13,10 +13,10 @@ ARG PNPM_REGISTRY=https://registry.npmmirror.com
 WORKDIR /build
 
 # 先装依赖（利用缓存层）
-COPY apps/stock-analyzer/frontend/package.json apps/stock-analyzer/frontend/pnpm-lock.yaml ./frontend/
+COPY apps/stock-analyzer/frontend/package.json apps/stock-analyzer/frontend/pnpm-lock.yaml apps/stock-analyzer/frontend/pnpm-workspace.yaml ./frontend/
 RUN corepack enable \
     && cd frontend \
-    && pnpm install --frozen-lockfile --registry=${PNPM_REGISTRY} --allow-build=esbuild
+    && pnpm install --frozen-lockfile --registry=${PNPM_REGISTRY}
 
 # 再拷贝源码并构建
 COPY apps/stock-analyzer/frontend/ ./frontend/
